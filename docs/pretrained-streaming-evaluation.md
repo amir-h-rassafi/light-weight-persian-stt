@@ -27,3 +27,28 @@ The publisher's [Triple Threat leaderboard](https://reza2kn-persianasr-trippleth
 4. If provisional text is acceptable and a larger local or hosted model is allowed, compare a live small decoder plus endpointed correction against a single-model solution. Report both live and final WER and both latency distributions. Count dropped words as deletions, including at packet boundaries and during noise or overlap.
 
 The next useful input is target-device audio with verbatim transcripts. Start with 30–60 minutes across several speakers and quiet and noisy sessions, and hold entire speakers or sessions out for testing. Add typical technical English words and natural overlapping turns if those are in scope for the WER target. Use representative mic distances and rooms. A 24-clip public sample cannot validate the shipping thresholds.
+
+## Farsi ASR YouTube corpus
+
+The [collection repository](https://github.com/srezasm/farsi-asr-dataset) links to the [published audio and manually created subtitles](https://huggingface.co/datasets/farsi-asr/farsi-asr-dataset). The public benchmark uses dataset revision `59f14ee2ffce2f9e454d80f2b6d29016dd513492` and these three YouTube archives:
+
+- `youtube/UCBJh-s0jj7f96NejSMu2HIg_002.tar.gz`
+- `youtube/UCIJv7yd0QoyhCPpWzRXY1cQ_001.tar.gz`
+- `youtube/UCZrqHYP33fcDNOilYX1ollQ_002.tar.gz`
+
+Use `scripts/sample_farsi_asr.py <archives> --out <samples.pt>` to read Persian WebVTT cues and cut the corresponding 16 kHz mono audio. The sample uses seed 42, at most six accepted cues per video, and limits cue length to 1.5–20 seconds. It has 100 clips from 28 videos and three channels. Every row retains the source archive, video, channel, and cue start. This allows independent channel and video splits before training. Channel IDs are not verified speaker labels.
+
+The larger comparison uses the first 100 accepted FLEURS Persian test clips, the same FLEURS clips with seeded 10 dB Gaussian noise, the first 100 accepted Perle Persian–English clips, and the subtitle sample. `scripts/benchmark_pretrained.py` accepts the cached row lists with `--fleurs`, `--perle`, and `--farsi-asr`, and reports the exact sampled IDs and repository-normalized scores. Install `sherpa-onnx` for `--mode zipformer` or `transformers` for `--mode whisper`. The Whisper mode uses a local checkpoint on CUDA.
+
+The YouTube score measures agreement with timed subtitles. Subtitle omissions, paraphrases, cut words, and model errors can all count against WER. Use this corpus to build training data after verifying subtitle alignment and holding out whole channels or videos. For a release WER claim, independently transcribe a held-out subset and exclude it from training and label filtering. Previously published models may already have seen some public clips.
+
+| Dataset (100 clips each) | Rizeh v1.6 streaming | Taraneh-WMedium offline |
+| --- | ---: | ---: |
+| FLEURS Persian test sample | 8.47% | 14.68% |
+| FLEURS with 10 dB Gaussian noise | 11.79% | 17.33% |
+| Perle Persian–English | 29.51% | 34.95% |
+| Farsi ASR YouTube subtitles | 35.27% | 29.35% |
+
+These are normalized WER scores under the same local scorer. Taraneh-WMedium used greedy decoding with the Persian prompt. Its reported 4.16% FLEURS result used the authors’ scoring protocol and is not directly comparable. The larger model did better against this YouTube subtitle sample. The gap is concentrated in the 64 clips from a channel covering crypto and technology, where it scored **39.24%** versus **48.95%** for Rizeh. On the 33 history-channel clips, Rizeh scored **13.15%** and Taraneh **14.37%**. The remaining channel contributed only three clips. See the [comparison and sample IDs](../experiments/public_pretrained_benchmark.json).
+
+The requested corpus is worth using for adaptation. Start by checking subtitle boundaries and word accuracy on a small hand-transcribed sample from the weaker channels. Keep the cleaned subtitle text where it matches the audio, and discard or correct bad spans. Model agreement can help prioritize manual review. The teacher’s WER varies by domain, so using its transcript as truth across the entire corpus would discard or relabel useful speech too. Preserve Persian–English examples with Latin terms in the training mix if exact Latin spelling is required. None of the four measured conditions reached the 5% target.
