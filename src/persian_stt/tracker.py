@@ -1,7 +1,7 @@
 """Experiment runs ledger and README metrics table synchronization."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 START_MARKER = "<!-- METRICS_TABLE_START -->"
@@ -86,3 +86,21 @@ def sync_readme_table(readme_path: str | Path, jsonl_path: str | Path) -> bool:
         return False
     readme.write_text(updated, encoding="utf-8")
     return True
+
+
+def upsert_run(jsonl_path: str | Path, record: RunRecord) -> None:
+    """Insert or replace a RunRecord (matched by run_id) in the JSONL ledger."""
+    path = Path(jsonl_path)
+    runs = load_runs(path) if path.exists() else []
+    replaced = False
+    merged: list[RunRecord] = []
+    for existing in runs:
+        if existing.run_id == record.run_id:
+            merged.append(record)
+            replaced = True
+        else:
+            merged.append(existing)
+    if not replaced:
+        merged.append(record)
+    lines = [json.dumps(asdict(r), ensure_ascii=False) for r in merged]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
