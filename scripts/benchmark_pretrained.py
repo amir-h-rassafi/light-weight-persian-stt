@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -9,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from persian_stt.data import decode_audio_16k
 from persian_stt.evaluation import add_gaussian_noise_snr, compute_code_switch_metrics, compute_wer_cer
 
 
@@ -60,6 +62,24 @@ def load_whisper(root: Path):
     return decode
 
 
+def load_deepmine(root: Path):
+    """Read the Persian ASR partition, joining transcripts by recording path."""
+    transcript = root / 'infos/lists/trans_FAR_ASR.lst'
+    rows = []
+    with transcript.open(encoding='utf-8-sig') as handle:
+        for lineno, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            name, sep, rest = line.rstrip('\r\n').partition('\t')
+            text = rest.split('\t', 1)[0].strip()
+            if not sep or not text or not re.fullmatch(r'R\d+/S\d+/P\d+', name):
+                raise ValueError(f'Invalid DeepMine transcript row {lineno}')
+            path = root / 'wav' / f'{name}.wav'
+            if path.is_file():
+                rows.append({'id': name, 'text': text, 'wav_16k': decode_audio_16k(path)})
+    return rows
+
+
 def evaluate(decode, clips, *, batch_size, noisy=False, code_switch=False):
     refs, hyps = [], []
     duration = 0.0
@@ -102,6 +122,7 @@ def main():
     parser.add_argument('--fleurs', type=Path)
     parser.add_argument('--perle', type=Path)
     parser.add_argument('--farsi-asr', type=Path)
+    parser.add_argument('--deepmine', type=Path, help='Local DeepMine directory with infos/ and wav/')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--batch-size', type=int, default=1)
     args = parser.parse_args()
@@ -113,6 +134,7 @@ def main():
         ('fleurs_gaussian_10db', args.fleurs, True, False),
         ('perle_code_switch', args.perle, False, True),
         ('farsi_asr_youtube', args.farsi_asr, False, False),
+        ('deepmine_fa_asr', args.deepmine, False, False),
     ]
     if not any(path for _, path, _, _ in sources):
         parser.error('provide at least one dataset')
@@ -123,7 +145,8 @@ def main():
         if path is None:
             continue
         if path not in cached:
-            cached[path] = torch.load(path, weights_only=True)
+            cached[path] = (load_deepmine(path) if label == 'deepmine_fa_asr'
+                            else torch.load(path, weights_only=True))
         clips = cached[path]
         if not clips:
             raise ValueError(f'No audio clips in {path}')
