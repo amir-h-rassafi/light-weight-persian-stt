@@ -62,3 +62,29 @@ The local SampleDeepMine package contains 977 WAVs. Its Persian ASR list joins e
 Run `scripts/benchmark_pretrained.py --deepmine /path/to/SampleDeepMine` with the same model and output arguments as above. The benchmark reads the first transcript text field from `trans_FAR_ASR.lst`, joins it to WAV paths, and uses repository-normalized WER. Keep its per-recording output local. The [DeepMine project page](https://data.deepmine.ir/) says full access requires a license agreement. No training or redistribution terms were supplied with the local sample. Confirm the applicable terms before using either full collection for training or publishing derived weights.
 
 On the DeepMine sample, the published Rizeh streaming export scored **7.42% WER / 2.19% CER** and Taraneh-WMedium offline scored **13.39% WER / 2.63% CER** using the same normalized references. Neither produced an empty transcript. Rizeh’s WER varied from **3.58% to 12.47%** across the eight speakers, so a single-speaker pass below 5% would overstate the result. This sample is a useful repeatable read-speech check. The full speaker- and sentence-disjoint FarsSpon test split would give a stronger check of informal Persian, subject to access and applicable terms.
+
+## Local Rizeh adaptation pilot
+
+The pilot uses six shards from the Farsi ASR YouTube corpus at the revision listed above. There are 4,552 prepared clips (5.07 hours) across five training channels and 100 clips from two videos of a separate channel for evaluation. All six channels are also distinct from the earlier YouTube benchmark. The publisher's Persian tokenizer and length filter kept 4,517 training clips. The dataset uses timed subtitles, so the reported WER includes errors in subtitle wording and timing. DeepMine and FarsSpon were kept out of training.
+
+The student starts from the 59.6M pretrained [Rizeh v1.6 TZF](https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.6/tree/ba40e475ebb59484ef5ffbfdd7cb030848525e34). It keeps the model's frontend and Persian token inventory. The RNN-T loss trains the student at the native chunk size, and a frozen copy of the pretrained encoder supplies a full-context feature-matching loss with weight 0.1. The publisher's recipe keeps quantization-aware training and uses BF16 on CUDA. The pilot uses one pass, a peak learning rate of `1e-5`, 20 warmup updates, and a training batch limit of 24 audio seconds. A fixed held-out clip is decoded at startup and every 25 updates as an empty-output check. This diagnostic covers one clip and does not substitute for held-out WER. No paid cloud compute was used.
+
+### Reproduce
+
+The commands expect a local copy of the pinned publisher `training/` directory, the TZF file, and the [streaming ONNX exporter](https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.6-sherpa-onnx/tree/e0041d673d4b2e240401e222fa74a4a2dabbe1d4). Link `upstream/training/icefall` to `egs/librispeech/ASR/zipformer` in [Icefall revision `8f442c6`](https://github.com/k2-fsa/icefall/tree/8f442c69965d17184ef81b85a75fd8526577814b). Use a CUDA build of PyTorch and torchaudio that includes `torchaudio.functional.rnnt_loss`. Export also requires `onnx`, `onnxruntime` and `onnx-ir`. Use sherpa-onnx 2.0.4 for scoring. Keep upstream code, weights and subtitle data local.
+
+The six training and development archives are `UC36Lu8eWcnhmhfYrbMdQHNQ_003`, `UC48O1qqj9F1gYGvsjGvE2DA_001`, `UCD2KvhGhZbRqX_NaDH44KLA_002`, `UCPURVs56y2GkbAgicRCE3KQ_001`, `UCaHuW_EW_7hzUIcJtBrWjdQ_001`, and `UCxDS3mVo3HST02TQquSJvVQ_001`, each with a `.tar.gz` extension.
+
+```bash
+pilot=checkpoints/rizeh-training
+python scripts/prepare_rizeh_adaptation.py "$pilot"/data-shards/youtube/*.tar.gz \
+  --dev-channel UC36Lu8eWcnhmhfYrbMdQHNQ --out "$pilot/data"
+python scripts/train_rizeh_adaptation.py --upstream "$pilot/upstream/training" \
+  --tzf "$pilot/upstream/shenava-rizeh-v1.6.tzf" --data "$pilot/data" --out "$pilot/pilot"
+python scripts/export_rizeh_adaptation.py --upstream "$pilot/upstream/training" \
+  --exporter "$pilot/exporter" --tzf "$pilot/pilot/model.tzf" --out "$pilot/pilot-export"
+python scripts/benchmark_pretrained.py --mode zipformer --model-dir "$pilot/pilot-export" \
+  --farsi-asr "$pilot/data/dev.pt" --out "$pilot/pilot-dev.json"
+```
+
+Export and score the original TZF with the same pipeline as a control. The browser demo also has a separate [speech gate and speaker-matching path](live-mic.md). The file-level benchmark scores the streaming recognizer on complete labeled clips.

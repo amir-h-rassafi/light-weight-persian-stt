@@ -4,7 +4,6 @@ import argparse
 from pathlib import Path
 
 import torch
-
 import uvicorn
 
 from persian_stt.hardware import detect_hardware

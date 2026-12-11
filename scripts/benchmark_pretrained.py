@@ -10,7 +10,11 @@ from pathlib import Path
 import torch
 
 from persian_stt.data import decode_audio_16k
-from persian_stt.evaluation import add_gaussian_noise_snr, compute_code_switch_metrics, compute_wer_cer
+from persian_stt.evaluation import (
+    add_gaussian_noise_snr,
+    compute_code_switch_metrics,
+    compute_wer_cer,
+)
 
 
 def load_zipformer(root: Path):
