@@ -23,18 +23,21 @@ image = (
         "tensorboard>=2.17.0",
         "wandb>=0.18.0",
     )
+    .env({"PYTHONPATH": "/app/src"})
     .add_local_dir(Path(__file__).resolve().parent / "src", remote_path="/app/src")
     .add_local_dir(Path(__file__).resolve().parent / "configs", remote_path="/app/configs")
-    .env({"PYTHONPATH": "/app/src"})
 )
 
 app = modal.App(APP_NAME, image=image)
 vol = modal.Volume.from_name(VOL_NAME, create_if_missing=True)
+# modal secret create huggingface HF_TOKEN=hf_...
+hf_secret = modal.Secret.from_name("huggingface", required_keys=["HF_TOKEN"])
 
 
 @app.function(
     gpu="A10G",
     volumes={VOL_MOUNT: vol},
+    secrets=[hf_secret],
     timeout=3600,  # <= $1.25 hard cap per tokenizer/prep run
     retries=0,
 )
@@ -75,6 +78,7 @@ def prepare_tokenizer(vocab_size: int = 1024, max_fleurs: int = 3000) -> str:
 @app.function(
     gpu="L40S",
     volumes={VOL_MOUNT: vol},
+    secrets=[hf_secret],
     timeout=7200,  # Hard 2h cap (~$4.30 max) inside $30/mo Starter budget; no region pinning
     retries=1,
 )
@@ -93,6 +97,8 @@ def train_modal(
     from persian_stt.training import TrainConfig, collate_ctc_batch, train_loop
 
     tok_path = Path(prepare_tokenizer.remote())
+    # The tokenizer is committed by the other container. This mount stays stale until reload.
+    vol.reload()
     tok = BilingualCTCTokenizer(tok_path)
     model = build_model(arch, tokenizer=tok)
 
