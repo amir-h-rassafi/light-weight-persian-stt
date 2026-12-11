@@ -1,0 +1,74 @@
+{
+  "model": "Reza2kn/Shenava-Rizeh-v1.6-sherpa-onnx",
+  "revision": "e0041d673d4b2e240401e222fa74a4a2dabbe1d4",
+  "runtime": "sherpa-onnx 2.0.4",
+  "split": "same 24 FLEURS fa_ir validation clips as v2 Modal run, possible pretraining overlap",
+  "cpu": "AMD Ryzen 7 8845HS",
+  "threads": 4,
+  "packet_ms": 40,
+  "streaming_model_bytes": 43822601,
+  "offline": {
+    "clean": {
+      "wer_norm": 10.39,
+      "cer_norm": 1.96,
+      "wer_strict_zwnj": 14.37,
+      "cer_strict_zwnj": 2.39,
+      "empty_clips": 0,
+      "rtf": 0.0177
+    },
+    "gaussian_10db": {
+      "wer_norm": 11.87,
+      "cer_norm": 2.88,
+      "wer_strict_zwnj": 15.94,
+      "cer_strict_zwnj": 3.37,
+      "empty_clips": 0,
+      "rtf": 0.0154
+    }
+  },
+  "streaming": {
+    "clean": {
+      "wer_norm": 11.57,
+      "cer_norm": 2.39,
+      "wer_strict_zwnj": 15.0,
+      "cer_strict_zwnj": 2.76,
+      "empty_clips": 0,
+      "rtf": 0.064,
+      "p95_packet_compute_ms": 20.18,
+      "p99_packet_compute_ms": 23.84,
+      "p95_first_text_buffered_audio_ms": 3631.999999999999,
+      "p99_first_text_buffered_audio_ms": 4665.599999999999
+    },
+    "gaussian_10db": {
+      "wer_norm": 13.65,
+      "cer_norm": 3.37,
+      "wer_strict_zwnj": 17.19,
+      "cer_strict_zwnj": 3.8,
+      "empty_clips": 0,
+      "rtf": 0.0609,
+      "p95_packet_compute_ms": 18.82,
+      "p99_packet_compute_ms": 23.5,
+      "p95_first_text_buffered_audio_ms": 3631.999999999999,
+      "p99_first_text_buffered_audio_ms": 4665.599999999999
+    }
+  },
+  "code_switch": {
+    "samples": 24,
+    "split": "first valid Perle-ai Persian\u2013English rows, possible pretraining exposure",
+    "empty_clips": 0,
+    "cs_wer": 30.92,
+    "en_term_recall": 0.0
+  },
+  "stable_token_lag_from_model_timestamp": {
+    "method": "40 ms packet replay, final-path token first visible without later revision; includes packet compute, frame buffering and tail flush; timestamps are model estimates; excludes capture/network",
+    "fleurs": {
+      "tokens": 659,
+      "p95_ms": 495.74,
+      "p99_ms": 1377.19
+    },
+    "perle": {
+      "tokens": 706,
+      "p95_ms": 494.45,
+      "p99_ms": 690.65
+    }
+  }
+}
