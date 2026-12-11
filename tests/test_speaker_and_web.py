@@ -42,6 +42,13 @@ def test_online_speaker_tracker_detects_same_switch_and_return() -> None:
     assert d4.is_new_speaker is False
 
 
+def test_tracker_rejects_unmatched_voices_when_all_slots_are_used():
+    tracker = OnlineSpeakerTracker(max_speakers=3)
+    first, second, third, unmatched = torch.eye(4)
+    labels = [tracker.update(voice).speaker_id for voice in (first, second, third, unmatched, first)]
+    assert labels == ["Speaker 1", "Speaker 2", "Speaker 3", "Speaker unknown", "Speaker 1"]
+
+
 def test_web_app_health_and_websocket_speaker_turn_switch() -> None:
     app = create_app(speaker_threshold=0.80)
     client = TestClient(app)
@@ -114,3 +121,30 @@ def test_web_preserves_pause_and_flushes_before_stop():
         assert ws.receive_json() == {'type': 'stopped'}
     assert model.samples == 5120
     assert model.flushed
+
+
+def test_speech_gate_skips_background_keeps_onset_and_embeds_voiced_audio():
+    from persian_stt.web_app import DemoStubSTT
+
+    frames = iter([False, False, False, True, True, True, True])
+    windows = []
+
+    def embedder(wav):
+        windows.append(wav)
+        return torch.ones(4)
+
+    app = create_app(stt_model=DemoStubSTT(), embedder=embedder,
+                     vad_factory=lambda: lambda _: next(frames))
+    background = _tone_pcm16(220)
+    speech = _tone_pcm16(130)
+    with TestClient(app).websocket_connect('/ws/live') as ws:
+        for _ in range(3):
+            ws.send_bytes(background)
+            assert ws.receive_json()['type'] == 'silence'
+        for _ in range(4):
+            ws.send_bytes(speech)
+            event = ws.receive_json()
+        assert event['speaker_id'] == 'Speaker 1'
+        assert '1.0s' in event['text']
+    expected = torch.from_numpy(np.frombuffer(speech * 4, dtype=np.int16).astype(np.float32)) / 32768
+    torch.testing.assert_close(windows[0], expected)

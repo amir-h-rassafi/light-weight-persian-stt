@@ -94,7 +94,7 @@ class OnlineSpeakerTracker:
         best_idx = max(range(len(scored_sims)), key=lambda i: scored_sims[i])
         best_raw_sim = raw_sims[best_idx]
 
-        if best_raw_sim >= self.threshold or len(self._centroids) >= self.max_speakers:
+        if best_raw_sim >= self.threshold:
             is_same = best_idx == self._last_idx
             updated = self.ema_alpha * self._centroids[best_idx] + (1.0 - self.ema_alpha) * emb
             self._centroids[best_idx] = F.normalize(updated, p=2, dim=0)
@@ -106,6 +106,9 @@ class OnlineSpeakerTracker:
                 similarity=round(best_raw_sim, 4),
             )
 
+        if len(self._centroids) >= self.max_speakers:
+            return SpeakerDecision("Speaker unknown", False, False, round(best_raw_sim, 4))
+
         self._centroids.append(emb)
         new_idx = len(self._centroids) - 1
         self._last_idx = new_idx
@@ -115,3 +118,49 @@ class OnlineSpeakerTracker:
             is_new_speaker=True,
             similarity=round(best_raw_sim, 4),
         )
+
+
+class OnnxSpeakerEmbedder:
+    """Compute an embedding for a single voiced turn with a local sherpa-onnx model."""
+
+    def __init__(self, model_path: str) -> None:
+        import sherpa_onnx
+
+        config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+            model=model_path, num_threads=2, provider='cpu',
+        )
+        if not config.validate():
+            raise ValueError(f'Invalid speaker model: {model_path}')
+        self.extractor = sherpa_onnx.SpeakerEmbeddingExtractor(config)
+
+    def __call__(self, wav_16k: torch.Tensor) -> torch.Tensor:
+        stream = self.extractor.create_stream()
+        stream.accept_waveform(16000, wav_16k.detach().cpu().float().contiguous().numpy())
+        stream.input_finished()
+        if not self.extractor.is_ready(stream):
+            raise ValueError('Not enough audio for a speaker embedding')
+        return F.normalize(torch.tensor(self.extractor.compute(stream)), p=2, dim=0)
+
+
+class SileroVoiceActivity:
+    """Session-local voice activity detector for 16 kHz mic samples."""
+
+    def __init__(self, model_path: str) -> None:
+        import sherpa_onnx
+
+        config = sherpa_onnx.VadModelConfig()
+        config.silero_vad.model = model_path
+        config.silero_vad.threshold = 0.60
+        config.silero_vad.min_speech_duration = 0.12
+        config.silero_vad.min_silence_duration = 0.16
+        config.sample_rate = 16000
+        config.num_threads = 1
+        if not config.validate():
+            raise ValueError(f'Invalid voice activity model: {model_path}')
+        self.detector = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=5)
+
+    def __call__(self, wav_16k: torch.Tensor) -> bool:
+        self.detector.accept_waveform(wav_16k.detach().cpu().float().contiguous().numpy())
+        while not self.detector.empty():
+            self.detector.pop()
+        return self.detector.is_speech_detected()

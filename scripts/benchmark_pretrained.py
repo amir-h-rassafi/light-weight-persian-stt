@@ -7,7 +7,6 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-import numpy as np
 import torch
 
 from persian_stt.data import decode_audio_16k
@@ -15,25 +14,16 @@ from persian_stt.evaluation import add_gaussian_noise_snr, compute_code_switch_m
 
 
 def load_zipformer(root: Path):
-    import sherpa_onnx
+    from persian_stt.models.zipformer import ZipformerStream
 
-    recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-        tokens=str(root / 'tokens.txt'), encoder=str(root / 'streaming/encoder.int4.onnx'),
-        decoder=str(root / 'decoder.int8.onnx'), joiner=str(root / 'joiner.int8.onnx'),
-        num_threads=4, decoding_method='modified_beam_search', max_active_paths=4,
-    )
+    model = ZipformerStream(root)
 
     def decode(wav):
-        stream = recognizer.create_stream()
+        state = None
         for packet in wav.split(640):
-            stream.accept_waveform(16000, packet.numpy())
-            while recognizer.is_ready(stream):
-                recognizer.decode_stream(stream)
-        stream.accept_waveform(16000, np.zeros(8000, np.float32))
-        stream.input_finished()
-        while recognizer.is_ready(stream):
-            recognizer.decode_stream(stream)
-        return recognizer.get_result(stream).strip()
+            _, state = model.stream_step(packet, state)
+        text, _ = model.finish_stream(state)
+        return text
 
     return lambda wavs: [decode(wav) for wav in wavs]
 

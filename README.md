@@ -31,6 +31,9 @@ Training method, bilingual tokenizer & hyperparameters: [`docs/training-approach
 5. [Phase 5 — INT8/ONNX Export, Live Mic Demo & HF Release](docs/phase-5-release.md)
 
 ## Quick Check & Live Mic Prototype
+
+For live Persian captions with speech filtering and speaker labels, use the [pretrained mic demo setup](docs/live-mic.md). It uses the compact streaming Rizeh model and does not require training a checkpoint first.
+
 ```bash
 uv sync --extra dev --extra demo --extra data --extra train --extra eval
 uv run python scripts/check_env.py

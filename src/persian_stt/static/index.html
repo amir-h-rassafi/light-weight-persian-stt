@@ -53,7 +53,7 @@
     const transcript = document.getElementById("transcript");
 
     let ws = null, audioCtx = null, stream = null, processor = null;
-    let pending = [], activeTurnEl = null, activeSpeaker = null;
+    let pending = [], activeTurnEl = null;
 
     function downsample(input, inRate) {
       if (inRate === TARGET_SR) return input;
@@ -75,8 +75,8 @@
     }
 
     function speakerColor(speakerId) {
-      const num = parseInt(speakerId.replace(/\D/g, ""), 10) || 1;
-      return COLORS[(num - 1) % COLORS.length];
+      const num = parseInt(speakerId.replace(/\D/g, ""), 10);
+      return COLORS[num - 1] || "#64748b";
     }
 
     function setRtlMixedText(el, text) {
@@ -102,25 +102,26 @@
       if (ev.type === "reset") {
         transcript.innerHTML = "";
         activeTurnEl = null;
-        activeSpeaker = null;
         spkBadge.textContent = "Speaker: —";
         return;
       }
 
-      const tag = ev.is_same_speaker ? "Same speaker" : (ev.is_new_speaker ? "New speaker" : "Speaker switched");
-      spkBadge.textContent = `${ev.speaker_id} • ${tag} (sim=${ev.similarity.toFixed(2)})`;
+      const matching = ev.speaker_id === "Speaker …";
+      const tag = matching ? (ev.type === "final" ? "Too little speech" : "Identifying voice")
+        : ev.speaker_id === "Speaker unknown" ? "No confident match"
+        : ev.is_new_speaker ? "New speaker" : ev.is_same_speaker ? "Same speaker" : "Speaker switched";
+      const similarity = matching ? "" : `sim=${ev.similarity.toFixed(2)}`;
+      spkBadge.textContent = `${ev.speaker_id} • ${tag}${similarity ? ` (${similarity})` : ""}`;
 
-      if (!activeTurnEl || activeSpeaker !== ev.speaker_id) {
+      if (!activeTurnEl) {
         if (transcript.querySelector(".sub")) transcript.innerHTML = "";
         activeTurnEl = document.createElement("div");
         activeTurnEl.className = "turn";
-        activeTurnEl.style.borderRightColor = speakerColor(ev.speaker_id);
-        activeTurnEl.innerHTML = `<div class="turn-head"><span><b>${ev.speaker_id}</b> • ${tag}</span><span>sim=${ev.similarity.toFixed(2)}</span></div><div class="turn-text" dir="rtl"></div>`;
+        activeTurnEl.innerHTML = `<div class="turn-head"></div><div class="turn-text" dir="rtl"></div>`;
         transcript.appendChild(activeTurnEl);
-        activeSpeaker = ev.speaker_id;
-      } else {
-        activeTurnEl.querySelector(".turn-head").innerHTML = `<span><b>${ev.speaker_id}</b> • ${tag}</span><span>sim=${ev.similarity.toFixed(2)}</span>`;
       }
+      activeTurnEl.style.borderRightColor = speakerColor(ev.speaker_id);
+      activeTurnEl.querySelector(".turn-head").innerHTML = `<span><b>${ev.speaker_id}</b> • ${tag}</span><span>${similarity}</span>`;
       setRtlMixedText(activeTurnEl.querySelector(".turn-text"), ev.text || "");
       if (ev.type === "final") activeTurnEl = null;
     }
@@ -132,7 +133,13 @@
         connBadge.textContent = "Listening";
         startBtn.disabled = true;
         stopBtn.disabled = false;
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        } catch (err) {
+          ws.close();
+          ws.onclose = () => { connBadge.textContent = "Microphone unavailable"; startBtn.disabled = false; stopBtn.disabled = true; };
+          return;
+        }
         audioCtx = new AudioContext();
         const src = audioCtx.createMediaStreamSource(stream);
         processor = audioCtx.createScriptProcessor(4096, 1, 1);

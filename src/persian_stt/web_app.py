@@ -1,8 +1,10 @@
 """Real-time Starlette WebSocket microphone prototype with online speaker tracking."""
 
 import json
+from collections import deque
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import torch
@@ -23,8 +25,13 @@ STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
 SAMPLE_RATE = 16000
 CHUNK_MS = 160
 MIN_SPEAKER_SAMPLES = int(SAMPLE_RATE * 0.64)  # 0.64s voiced audio before first embedding
-SPEAKER_REFRESH_SAMPLES = int(SAMPLE_RATE * 0.96)
 SILENCE_CHUNKS_TO_FINAL = 3
+
+
+class LiveSTT(Protocol):
+    def stream_step(self, chunk_16k: torch.Tensor, state: Any = None) -> tuple[str, Any]: ...
+
+    def finish_stream(self, state: Any) -> tuple[str, Any]: ...
 
 
 class DemoStubSTT(BaseSTT):
@@ -50,13 +57,15 @@ class DemoStubSTT(BaseSTT):
 
 
 def create_app(
-    stt_model: BaseSTT | None = None,
+    stt_model: LiveSTT | None = None,
     embedder: SpeakerEmbedder | None = None,
     speaker_threshold: float = 0.72,
     vad_rms_threshold: float = 0.012,
+    max_speakers: int = 3,
+    vad_factory: Callable[[], Callable[[torch.Tensor], bool]] | None = None,
 ) -> Starlette:
     """Create the real-time WebSocket STT + speaker-tracking Starlette application."""
-    active_stt: BaseSTT = stt_model if stt_model is not None else DemoStubSTT()
+    active_stt: LiveSTT = stt_model if stt_model is not None else DemoStubSTT()
     active_embedder: SpeakerEmbedder = embedder if embedder is not None else MelStatsEmbedder()
     model_loaded = stt_model is not None
 
@@ -70,16 +79,18 @@ def create_app(
                 "sample_rate": SAMPLE_RATE,
                 "chunk_ms": CHUNK_MS,
                 "model_loaded": model_loaded,
+                "speech_filter": vad_factory is not None,
                 "speaker_threshold": speaker_threshold,
             }
         )
 
     async def ws_live(websocket: WebSocket) -> None:
         await websocket.accept()
-        tracker = OnlineSpeakerTracker(threshold=speaker_threshold)
+        tracker = OnlineSpeakerTracker(threshold=speaker_threshold, max_speakers=max_speakers)
+        voice_activity = vad_factory() if vad_factory else None
+        preroll: deque[torch.Tensor] = deque(maxlen=2)
         voiced_chunks: list[torch.Tensor] = []
         voiced_total = 0
-        since_spk_update = 0
         silent_chunks = 0
         stt_state: Any = None
         last_text = ""
@@ -98,19 +109,20 @@ def create_app(
 
         async def _finish_turn(rms: float) -> None:
             nonlocal stt_state, last_text, last_decision, turn_has_decision
-            nonlocal voiced_total, since_spk_update, silent_chunks
+            nonlocal voiced_total, silent_chunks
             if stt_state is not None:
                 last_text, stt_state = active_stt.finish_stream(stt_state)
             if not turn_has_decision and voiced_total >= 4000:
                 last_decision = _update_speaker()
+                turn_has_decision = True
             await websocket.send_json({
-                "type": "final", "speaker_id": last_decision.speaker_id,
+                "type": "final", "speaker_id": last_decision.speaker_id if turn_has_decision else "Speaker …",
                 "is_same_speaker": last_decision.is_same_speaker,
                 "is_new_speaker": last_decision.is_new_speaker,
                 "similarity": last_decision.similarity, "rms": round(rms, 4), "text": last_text,
             })
             voiced_chunks.clear()
-            voiced_total = since_spk_update = silent_chunks = 0
+            voiced_total = silent_chunks = 0
             stt_state = None
             last_text = ""
             turn_has_decision = False
@@ -125,8 +137,10 @@ def create_app(
                     payload = json.loads(msg["text"])
                     if payload.get("action") == "reset":
                         tracker.reset()
+                        preroll.clear()
+                        voice_activity = vad_factory() if vad_factory else None
                         voiced_chunks.clear()
-                        voiced_total = since_spk_update = silent_chunks = 0
+                        voiced_total = silent_chunks = 0
                         stt_state = None
                         last_text = ""
                         turn_has_decision = False
@@ -150,26 +164,25 @@ def create_app(
                     continue
 
                 rms = float(wav.pow(2).mean().sqrt())
-                if rms >= vad_rms_threshold:
+                is_speech = voice_activity(wav) if voice_activity is not None else rms >= vad_rms_threshold
+                if is_speech:
+                    speech = torch.cat((*preroll, wav)) if preroll else wav
+                    preroll.clear()
                     silent_chunks = 0
                     voiced_chunks.append(wav)
                     while len(voiced_chunks) > 1 and sum(c.numel() for c in voiced_chunks[1:]) >= SAMPLE_RATE * 2:
                         voiced_chunks.pop(0)
                     voiced_total += wav.numel()
-                    since_spk_update += wav.numel()
 
-                    if voiced_total >= MIN_SPEAKER_SAMPLES and (
-                        not turn_has_decision or since_spk_update >= SPEAKER_REFRESH_SAMPLES
-                    ):
+                    if voiced_total >= MIN_SPEAKER_SAMPLES and not turn_has_decision:
                         last_decision = _update_speaker()
                         turn_has_decision = True
-                        since_spk_update = 0
 
-                    last_text, stt_state = active_stt.stream_step(wav, stt_state)
+                    last_text, stt_state = active_stt.stream_step(speech, stt_state)
                     await websocket.send_json(
                         {
                             "type": "partial",
-                            "speaker_id": last_decision.speaker_id,
+                            "speaker_id": last_decision.speaker_id if turn_has_decision else "Speaker …",
                             "is_same_speaker": last_decision.is_same_speaker,
                             "is_new_speaker": last_decision.is_new_speaker,
                             "similarity": last_decision.similarity,
@@ -185,6 +198,8 @@ def create_app(
                         if silent_chunks >= SILENCE_CHUNKS_TO_FINAL:
                             await _finish_turn(rms)
                             continue
+                    elif voice_activity is not None:
+                        preroll.append(wav)
                     await websocket.send_json({"type": "silence", "rms": round(rms, 4)})
         except WebSocketDisconnect:
             return
