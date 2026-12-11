@@ -9,14 +9,14 @@ Training method, bilingual tokenizer & hyperparameters: [`docs/training-approach
 <!-- METRICS_TABLE_START -->
 | Run | Arch | Params | Vocab | Training Approach | `fa-IR` WER | `fa-IR` CER | `fa+en` CS-WER | Chunk / RTF | INT8 | Status |
 | :--- | :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `v1.0-small` | `v1_fastconformer_ctc` | 20.0M | 1024 (fa+en) | [approach](docs/training-approach.md#v10-small) | — | — | — | 160ms / — | ~20 MB | planned |
-| `v1.1-med` | `v1_fastconformer_med` | 58.9M | 1024 (fa+en) | [approach](docs/training-approach.md#v11-med) | — | — | — | 160ms / — | ~59 MB | planned |
+| `v1.0-small` | `v1_fastconformer_ctc` | 20.0M | 1024 (fa+en) | [approach](docs/training-approach.md#v10-small) | — | — | — | 160ms / — | ~20 MB | baseline; CTC loss flat ~5.8 by step 2350 |
+| `v1.1-med` | `v1_fastconformer_med` | 58.9M | 1024 (fa+en) | [approach](docs/training-approach.md#v11-med) | — | — | — | 160ms / — | ~59 MB | next run |
 | `v1.2-warmstart-lm` | `v1_fastconformer_med` | 58.9M | 1024 (fa+en) | [approach](docs/training-approach.md#v12-warmstart-lm) | — | — | — | 160ms / — | ~59 MB | target <5% WER |
 <!-- METRICS_TABLE_END -->
 
 ## Materials
 - **Stack:** Python 3.12, `uv`, PyTorch (`bf16`), `torchaudio`, SentencePiece (`1,024` `fa+en` vocab), Starlette WebSockets, HF `datasets`, ONNX Runtime
-- **Architectures (`v1`):** `v1_fastconformer_ctc` (**20.0M**, `12L d=256`) & `v1_fastconformer_med` (**58.9M**, `16L d=384`) — 16 kHz Log-Mel → 8x Conv Subsampling (`80 ms` stride) → Chunk-Streaming Conformer (`160 ms`) → CTC. Diagram: [`src/persian_stt/models/ARCHITECTURE.md`](src/persian_stt/models/ARCHITECTURE.md)
+- **Architectures (`v1`):** `v1_fastconformer_ctc` (**20.0M**, `12L d=256`) & `v1_fastconformer_med` (**58.9M**, `16L d=384`) — 16 kHz Log-Mel → 8x Conv Subsampling (`80 ms` stride) → Chunk-Streaming Conformer (`160 ms`) → CTC. Diagram: [`docs/model-architecture.md`](docs/model-architecture.md)
 - **Datasets:** `Thomcles/Persian-Farsi-Speech` (CC BY 4.0), `Thomcles/YodaLingua-Farsi` (CC BY 4.0), `Perle-ai/ASR_Code_Switch` (MIT), `google/fleurs` (`fa_ir`); `ParsVoice` (`CC-BY-NC-4.0`) disabled by default
 - **Compute:** Local RTX 3050 (6 GB VRAM) for dev/smoke/eval + Modal ($30/mo budget) for full training
 
