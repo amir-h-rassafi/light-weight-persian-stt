@@ -1,5 +1,5 @@
 # Phase 3 — PyTorch Streaming CTC Training & Modal ($30/mo)
 
-- **Pure PyTorch CTC Loop:** 16 kHz waveforms → on-GPU Log-Mel + SpecAugment → BF16 Streaming FastConformer → `CTCLoss(blank=0, zero_infinity=True)` with AdamW and cosine warmup.
-- **Local 6 GB Smoke Run (`$0`):** At ~60M params, `v1_fastconformer_ctc` fits natively on the RTX 3050 (`batch_size=8` BF16). Run 100 steps on a tiny `fa-IR` shard to verify CTC loss drops and greedy decoding emits Persian text.
-- **Modal Cloud Training (~$4–$6/run within $30/mo credits):** Cache 16 kHz shards on a persistent `modal.Volume`, train on `L40S`/`A10G` (unpinned region, preemptible, `--save-every-steps 1000`), then run Stage-2 noisy-mic and colloquial `fa-IR` fine-tuning.
+- **Pure PyTorch CTC Loop:** 16 kHz waveforms → on-GPU Log-Mel + SpecAugment → BF16 Streaming `FastConformerCTC` (`src/persian_stt/models/fastconformer.py`) → `CTCLoss(blank=0, zero_infinity=True)` with AdamW + cosine warmup.
+- **Local 6 GB Smoke Run (`$0`):** At `20.0M` params (`v1_fastconformer_ctc`), training runs natively on the RTX 3050 (`uv run python scripts/train.py --mode smoke --steps 100`) to verify loss drops and `stream_step` emits Persian + English text.
+- **Modal Cloud Training (`modal_app.py`, within $30/mo credits):** Persists `1,024`-token `bilingual` tokenizer and resumable BF16 checkpoints on `modal.Volume` (`A10G` prep `timeout=3600`, `L40S` training `timeout=7200`, unpinned region).

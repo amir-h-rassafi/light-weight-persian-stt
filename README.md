@@ -34,5 +34,6 @@ uv run python scripts/check_env.py
 uv run python scripts/sync_readme_metrics.py --check
 uv run pytest -v
 uv run python scripts/smoke_phase2.py
-uv run python scripts/run_web.py   # open http://127.0.0.1:8000
+uv run python scripts/train.py --mode smoke --steps 100
+uv run python scripts/run_web.py --checkpoint checkpoints/smoke_v1/latest   # http://127.0.0.1:8000
 ```
