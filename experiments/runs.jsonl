@@ -1,2 +1,3 @@
 {"run_id": "v1.0-small", "arch_id": "v1_fastconformer_ctc", "params_m": 20.0, "vocab": "1024 (fa+en)", "approach_anchor": "v10-small", "wer_fa": "—", "cer_fa": "—", "cs_wer": "—", "latency_rtf": "160ms / —", "int8_mb": "~20 MB", "status": "planned"}
 {"run_id": "v1.1-med", "arch_id": "v1_fastconformer_med", "params_m": 58.9, "vocab": "1024 (fa+en)", "approach_anchor": "v11-med", "wer_fa": "—", "cer_fa": "—", "cs_wer": "—", "latency_rtf": "160ms / —", "int8_mb": "~59 MB", "status": "planned"}
+{"run_id": "v1.2-warmstart-lm", "arch_id": "v1_fastconformer_med", "params_m": 58.9, "vocab": "1024 (fa+en)", "approach_anchor": "v12-warmstart-lm", "wer_fa": "—", "cer_fa": "—", "cs_wer": "—", "latency_rtf": "160ms / —", "int8_mb": "~59 MB", "status": "target <5% WER"}

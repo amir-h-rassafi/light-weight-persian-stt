@@ -19,9 +19,9 @@
     .meter-wrap { width: 120px; height: 10px; background: #0b0d12; border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
     #meter { height: 100%; width: 0%; background: #22c55e; transition: width 80ms linear; }
     #transcript { display: flex; flex-direction: column; gap: 10px; min-height: 260px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-    .turn { padding: 10px 12px; border-radius: 8px; background: #11141c; border-left: 4px solid var(--accent); }
+    .turn { padding: 10px 12px; border-radius: 8px; background: #11141c; border-right: 4px solid var(--accent); }
     .turn-head { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
-    .turn-text { font-size: 1.05rem; line-height: 1.6; unicode-bidi: plaintext; }
+    .turn-text { font-size: 1.05rem; line-height: 1.6; direction: rtl; text-align: right; }
   </style>
 </head>
 <body>
@@ -79,6 +79,21 @@
       return COLORS[(num - 1) % COLORS.length];
     }
 
+    function setRtlMixedText(el, text) {
+      el.textContent = "";
+      const re = /[A-Za-z0-9]+(?:[._:/'+-][A-Za-z0-9]+)*/g;
+      let last = 0, m;
+      while ((m = re.exec(text)) !== null) {
+        if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+        const bdi = document.createElement("bdi");
+        bdi.dir = "ltr";
+        bdi.textContent = m[0];
+        el.appendChild(bdi);
+        last = re.lastIndex;
+      }
+      if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+    }
+
     function renderEvent(ev) {
       if (typeof ev.rms === "number") {
         meter.style.width = Math.min(100, Math.round(ev.rms * 700)) + "%";
@@ -99,14 +114,14 @@
         if (transcript.querySelector(".sub")) transcript.innerHTML = "";
         activeTurnEl = document.createElement("div");
         activeTurnEl.className = "turn";
-        activeTurnEl.style.borderLeftColor = speakerColor(ev.speaker_id);
-        activeTurnEl.innerHTML = `<div class="turn-head"><span><b>${ev.speaker_id}</b> • ${tag}</span><span>sim=${ev.similarity.toFixed(2)}</span></div><div class="turn-text" dir="auto"></div>`;
+        activeTurnEl.style.borderRightColor = speakerColor(ev.speaker_id);
+        activeTurnEl.innerHTML = `<div class="turn-head"><span><b>${ev.speaker_id}</b> • ${tag}</span><span>sim=${ev.similarity.toFixed(2)}</span></div><div class="turn-text" dir="rtl"></div>`;
         transcript.appendChild(activeTurnEl);
         activeSpeaker = ev.speaker_id;
       } else {
         activeTurnEl.querySelector(".turn-head").innerHTML = `<span><b>${ev.speaker_id}</b> • ${tag}</span><span>sim=${ev.similarity.toFixed(2)}</span>`;
       }
-      activeTurnEl.querySelector(".turn-text").textContent = ev.text || "";
+      setRtlMixedText(activeTurnEl.querySelector(".turn-text"), ev.text || "");
       if (ev.type === "final") activeTurnEl = null;
     }
 
