@@ -1,6 +1,6 @@
 # Training Approach & Hyperparameters (`fa-IR + en`)
 
-All runs in `experiments/runs.jsonl` share a causal-chunked **FastConformer-CTC** PyTorch architecture (`16 kHz` → `80` Log-Mel → `8x` depthwise conv subsampling → `80 ms` frame stride → `160 ms` streaming chunks). Diagram: [`model-architecture.md`](model-architecture.md). **Target:** `< 5.0%` normalized `fa-IR` WER via our 3-step ladder below.
+All runs in `experiments/runs.jsonl` share a causal-chunked **FastConformer-CTC** PyTorch architecture (`16 kHz` → `80` Log-Mel → `8x` depthwise conv subsampling → `80 ms` frame stride → `160 ms` streaming chunks). Diagram: [`src/persian_stt/models/ARCHITECTURE.md`](../src/persian_stt/models/ARCHITECTURE.md). **Target:** `< 5.0%` normalized `fa-IR` WER via our 3-step ladder below.
 
 ## Decision after the first Modal run
 

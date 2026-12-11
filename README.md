@@ -16,7 +16,7 @@ Training method, bilingual tokenizer & hyperparameters: [`docs/training-approach
 
 ## Materials
 - **Stack:** Python 3.12, `uv`, PyTorch (`bf16`), `torchaudio`, SentencePiece (`1,024` `fa+en` vocab), Starlette WebSockets, HF `datasets`, ONNX Runtime
-- **Architectures (`v1`):** `v1_fastconformer_ctc` (**20.0M**, `12L d=256`) & `v1_fastconformer_med` (**58.9M**, `16L d=384`) — 16 kHz Log-Mel → 8x Conv Subsampling (`80 ms` stride) → Chunk-Streaming Conformer (`160 ms`) → CTC. Diagram: [`docs/model-architecture.md`](docs/model-architecture.md)
+- **Architectures (`v1`):** `v1_fastconformer_ctc` (**20.0M**, `12L d=256`) & `v1_fastconformer_med` (**58.9M**, `16L d=384`) — 16 kHz Log-Mel → 8x Conv Subsampling (`80 ms` stride) → Chunk-Streaming Conformer (`160 ms`) → CTC. Diagram: [`src/persian_stt/models/ARCHITECTURE.md`](src/persian_stt/models/ARCHITECTURE.md)
 - **Datasets:** `Thomcles/Persian-Farsi-Speech` (CC BY 4.0), `Thomcles/YodaLingua-Farsi` (CC BY 4.0), `Perle-ai/ASR_Code_Switch` (MIT), `google/fleurs` (`fa_ir`); `ParsVoice` (`CC-BY-NC-4.0`) disabled by default
 - **Compute:** Local RTX 3050 (6 GB VRAM) for dev/smoke/eval + Modal ($30/mo budget) for full training
 

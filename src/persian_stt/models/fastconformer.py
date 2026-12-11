@@ -9,7 +9,7 @@
 One encoder frame is 80 ms. A streaming chunk is 160 ms, which is 2 frames.
 CTC blank is token 0. Shapes are the v1_fastconformer_ctc run (d_model 256,
 12 layers, 4 heads). v1_fastconformer_med uses the same modules at 384 / 16 / 6.
-Diagram: docs/model-architecture.md.
+Diagram: ARCHITECTURE.md in this directory.
 """
 
 import shutil
