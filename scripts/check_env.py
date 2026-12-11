@@ -23,8 +23,9 @@ def main() -> None:
         f"grad_checkpointing={hw.grad_checkpointing}, num_workers={hw.num_workers}"
     )
     print(
-        f"Architecture: {spec.arch_id} v{spec.version} ({spec.locale}) -> {spec.hf_target} | "
-        f"{spec.n_layers}L d={spec.d_model} vocab={spec.vocab_size} chunk={spec.streaming_chunk_ms}ms"
+        f"Architecture: {spec.arch_id} v{spec.version} ({spec.locale}, ~{spec.estimate_params_m()}M) "
+        f"-> {spec.hf_target} | {spec.n_layers}L d={spec.d_model} vocab={spec.vocab_size} "
+        f"chunk={spec.streaming_chunk_ms}ms"
     )
 
     if hw.ram_free_gb > 0 and hw.ram_free_gb < 4.0:

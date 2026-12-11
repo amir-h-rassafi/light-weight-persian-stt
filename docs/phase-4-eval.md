@@ -1,8 +1,8 @@
-# Phase 4 — WER/CER & Streaming Latency Evaluation
+# Phase 4 — WER/CER, Code-Switching & Latency Evaluation
 
-- **Benchmarks:** Score every checkpoint (`smoke`, `v1_stage1`, `v1_stage2`, `int8_onnx`) on the locked `fa-IR` conversational/read split and `google/fleurs` (`fa_ir`).
+- **Benchmarks:** Score every run in `experiments/runs.jsonl` on the locked `fa-IR` split, `google/fleurs` (`fa_ir`), and a `fa+en` code-switching test set, then sync to `README.md`.
 - **Metrics (`eval.py`):**
-  - **Normalized & Raw WER / CER:** Computed via `jiwer` after canonical `fa-IR` normalization (`ی`/`ک`/ZWNJ).
-  - **Streaming Latency:** Per-chunk processing time (ms) at `160 ms` chunk size.
-  - **Real-Time Factor (`RTF`):** Measured on both GPU BF16 and laptop CPU INT8.
+  - **`fa-IR` WER / CER:** Word & Character Error Rate via `jiwer` after canonical `ی`/`ک`/ZWNJ normalization.
+  - **`fa+en` CS-WER:** Code-switching WER on mixed Persian-English sentences (plus English technical-term recall).
+  - **Streaming Latency & RTF:** Per-`160 ms` chunk compute time and Real-Time Factor on GPU BF16 and laptop CPU INT8.
   - **Noisy-Mic Robustness:** WER under `5–10 dB` SNR background noise.

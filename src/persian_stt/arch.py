@@ -25,25 +25,62 @@ class ArchSpec:
     n_layers: int
     n_heads: int
     streaming_chunk_ms: int
+    conv_kernel: int = 9
+    ffn_mult: int = 4
+
+    def estimate_params_m(self) -> float:
+        """Estimate total FastConformer-CTC parameters in millions."""
+        d = self.d_model
+        # 8x depthwise-separable conv subsampling + linear projection to d_model
+        mel_out_bins = max(1, self.n_mels // self.subsampling_factor)
+        subsampling_params = (2 + mel_out_bins) * (d * d) + 27 * d
+        # Conformer block: 2 Macaron FFNs + RelPos MHSA + Depthwise Conv module
+        ffn_params = 4 * self.ffn_mult * (d * d)
+        mhsa_params = 5 * (d * d)
+        conv_params = 3 * (d * d) + self.conv_kernel * d
+        encoder_params = self.n_layers * (ffn_params + mhsa_params + conv_params)
+        ctc_head_params = d * self.vocab_size
+        total = subsampling_params + encoder_params + ctc_head_params
+        return round(total / 1e6, 1)
 
 
 ARCH_REGISTRY: dict[str, ArchSpec] = {
     "v1_fastconformer_ctc": ArchSpec(
         arch_id="v1_fastconformer_ctc",
         version="1.0.0",
-        locale="fa-IR",
+        locale="fa-IR+en",
         license="MIT",
         hf_target="amirrassafi/light-weight-persian-stt-v1",
         sample_rate=16000,
         n_mels=80,
         subsampling_factor=8,
         frame_stride_ms=80,
-        vocab_size=512,
+        vocab_size=1024,
         d_model=256,
         n_layers=12,
         n_heads=4,
         streaming_chunk_ms=160,
-    )
+        conv_kernel=9,
+        ffn_mult=4,
+    ),
+    "v1_fastconformer_med": ArchSpec(
+        arch_id="v1_fastconformer_med",
+        version="1.1.0",
+        locale="fa-IR+en",
+        license="MIT",
+        hf_target="amirrassafi/light-weight-persian-stt-v1-med",
+        sample_rate=16000,
+        n_mels=80,
+        subsampling_factor=8,
+        frame_stride_ms=80,
+        vocab_size=1024,
+        d_model=384,
+        n_layers=16,
+        n_heads=6,
+        streaming_chunk_ms=160,
+        conv_kernel=9,
+        ffn_mult=4,
+    ),
 }
 
 
@@ -65,6 +102,8 @@ def load_arch_spec(yaml_path: str | Path) -> ArchSpec:
         n_layers=int(data["n_layers"]),
         n_heads=int(data["n_heads"]),
         streaming_chunk_ms=int(data["streaming_chunk_ms"]),
+        conv_kernel=int(data.get("conv_kernel", 9)),
+        ffn_mult=int(data.get("ffn_mult", 4)),
     )
 
 

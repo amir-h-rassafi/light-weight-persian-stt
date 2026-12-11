@@ -1,7 +1,11 @@
-# Phase 2 — Iranian Persian (`fa-IR`) Data, Normalization & Tokenizer
+# Phase 2 — Iranian Persian (`fa-IR`) & Code-Switching Data
 
-- **Strict `fa-IR` Target:** Filter for standard and Tehrani Iranian Persian; avoid Dari (`fa-AF`) and Tajik (`tg`) accent drift.
-- **Commercial-Safe Default Pool:** `Thomcles/Persian-Farsi-Speech` (Apache-2.0, ~417h) + `Thomcles/YodaLingua-Farsi` (CC BY 4.0, ~72h) + Common Voice `fa` (CC0). Keep `ParsVoice` (`CC-BY-NC-4.0`) behind `--allow-non-commercial`.
-- **`fa-IR` Transcript Normalization:** Unify `ي`/`ى` → `ی` and `ك` → `ک`, preserve ZWNJ (`\u200c`), standardize digits to spoken Persian words, and strip non-speech markers.
-- **Dedicated 512-Token Persian Tokenizer:** Train a compact `512`-token SentencePiece subword vocabulary (`0 = <blank>`) directly on normalized `fa-IR` transcripts—no 50k multilingual vocab bloat.
-- **Audio & Eval Split:** 16 kHz mono, `0.5–25s` filter, SpecAugment + background noise augmentation for mic robustness, plus a locked `fa-IR` held-out test set and `google/fleurs` (`fa_ir`).
+- **Strict `fa-IR + en` Target:** Standard & Tehrani Iranian Persian plus mid-sentence English technical idioms; avoid Dari (`fa-AF`) and Tajik (`tg`) drift.
+- **Commercial-Safe Default Pool (`85 / 10 / 5` mix):**
+  - `85%` `fa-IR`: `Thomcles/Persian-Farsi-Speech` (Apache-2.0, ~417h) + `Thomcles/YodaLingua-Farsi` (CC BY 4.0, ~72h).
+  - `10%` English: `LibriSpeech clean-100` (CC BY 4.0).
+  - `5%` Code-Switched: `hammseda/persian-english-codeswitch-speech` (CC BY 4.0) + pause-boundary Persian/English splice augmentation.
+  - `MohammadJRanjbar/ParsVoice` (`CC-BY-NC-4.0`) stays off unless `--allow-non-commercial` is passed.
+- **Bilingual Text Normalization:** Unify `ي`/`ى` → `ی` and `ك` → `ک`, preserve ZWNJ (`\u200c`), preserve ASCII English words in lowercase, and verbalize standalone Persian numbers.
+- **1,024-Token Bilingual Tokenizer:** SentencePiece subword vocab (`0=<blank>`, `1=<unk>`, ~70% `fa-IR` / ~30% `en`, `character_coverage=1.0`) for zero-`<unk>` code-switching.
+- **Audio & Eval Split:** 16 kHz mono, `0.5–25s` filter, SpecAugment + noise augmentation, plus locked `fa-IR`, `google/fleurs` (`fa_ir`), and `fa+en` code-switching test sets.
