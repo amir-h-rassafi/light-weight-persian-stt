@@ -4,6 +4,7 @@ No retries; 30 min GPU timeout and 15 min CPU preparation timeout. At published
 2026-12-11 rates, requested compute is capped around $1.19 (before image build,
 storage and egress), leaving substantial margin under the authorized $3 total.
 """
+import itertools
 from pathlib import Path
 
 import modal
@@ -27,6 +28,7 @@ MOUNT = '/vol'
               volumes={MOUNT: volume})
 def prepare():
     import torch
+
     from persian_stt.data import iter_utterances, train_bilingual_tokenizer, transcript_hash
     root = Path(MOUNT)
     if (root / 'data.pt').exists():
@@ -50,7 +52,7 @@ def prepare():
         for c in clips:
             ids = tok.encode(c['text'])
             frames = (c['wav_16k'].numel() + 1279) // 1280
-            required = len(ids) + sum(a == b for a, b in zip(ids, ids[1:]))
+            required = len(ids) + sum(a == b for a, b in itertools.pairwise(ids))
             if required > frames:
                 raise ValueError(f'Impossible {split} alignment for {c["id"]}: {required}>{frames}')
     torch.save({'train': train, 'dev': dev}, root / 'data.pt')
@@ -67,9 +69,12 @@ def experiment():
     from importlib.metadata import version
 
     import torch
+
     from persian_stt.data import BilingualCTCTokenizer
     from persian_stt.evaluation import (
-        add_gaussian_noise_snr, compute_wer_cer, measure_streaming_latency_and_rtf,
+        add_gaussian_noise_snr,
+        compute_wer_cer,
+        measure_streaming_latency_and_rtf,
     )
     from persian_stt.models import build_model
     from persian_stt.training import TrainConfig, collate_ctc_batch, train_loop

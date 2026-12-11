@@ -6,17 +6,17 @@
   <title>Lightweight Persian STT — Live Prototype</title>
   <style>
     :root { color-scheme: dark; --bg: #0f1117; --card: #181b24; --border: #2a3040; --text: #eef1f7; --muted: #9aa3b2; --accent: #3b82f6; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 820px; margin: 24px auto; padding: 0 16px; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 860px; margin: 24px auto; padding: 0 16px; }
     h1 { font-size: 1.35rem; margin: 0 0 6px; }
     .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 16px; }
-    .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
     button { border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; }
     #startBtn { background: #16a34a; color: #fff; }
     #stopBtn { background: #dc2626; color: #fff; }
     #resetBtn { background: #334155; color: #fff; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
-    .badge { font-size: 0.82rem; padding: 4px 10px; border-radius: 999px; background: #1e293b; border: 1px solid var(--border); }
-    .meter-wrap { width: 120px; height: 10px; background: #0b0d12; border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
+    .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 999px; background: #1e293b; border: 1px solid var(--border); }
+    .meter-wrap { width: 100px; height: 10px; background: #0b0d12; border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
     #meter { height: 100%; width: 0%; background: #22c55e; transition: width 80ms linear; }
     #transcript { display: flex; flex-direction: column; gap: 10px; min-height: 260px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
     .turn { padding: 10px 12px; border-radius: 8px; background: #11141c; border-right: 4px solid var(--accent); }
@@ -25,16 +25,18 @@
   </style>
 </head>
 <body>
-  <h1>Lightweight Persian STT (<code>fa-IR + en</code>) — Live Mic Prototype</h1>
-  <p class="sub">Streams 16 kHz / 160 ms audio chunks over WebSocket and detects whether the active voice is the same or a switched speaker.</p>
+  <h1>Lightweight Persian STT (<code>fa-IR + en</code>) — Live Denoised Stream</h1>
+  <p class="sub">160 ms chunks → DSP denoiser → VAD → parallel Streaming STT + per-chunk 20-speaker feature tracker.</p>
 
   <div class="bar">
     <button id="startBtn">Start Microphone</button>
     <button id="stopBtn" disabled>Stop</button>
     <button id="resetBtn">Reset Speakers</button>
-    <div class="meter-wrap" title="Mic RMS level"><div id="meter"></div></div>
+    <div class="meter-wrap" title="Denoised mic RMS"><div id="meter"></div></div>
     <span id="connBadge" class="badge">Disconnected</span>
     <span id="spkBadge" class="badge">Speaker: —</span>
+    <span id="cntBadge" class="badge">Speakers: 0 / 20</span>
+    <span id="dspBadge" class="badge">DSP: —</span>
   </div>
 
   <div id="transcript"><div class="sub">Press <b>Start Microphone</b> and speak in Persian or mixed Persian/English.</div></div>
@@ -42,7 +44,7 @@
   <script>
     const TARGET_SR = 16000;
     const CHUNK_SAMPLES = 2560; // 160 ms @ 16 kHz
-    const COLORS = ["#3b82f6", "#22c55e", "#f59e0b", "#ec4899", "#a855f7", "#14b8a6"];
+    const COLORS = ["#3b82f6", "#22c55e", "#f59e0b", "#ec4899", "#a855f7", "#14b8a6", "#f97316", "#06b6d4"];
 
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
@@ -50,10 +52,12 @@
     const meter = document.getElementById("meter");
     const connBadge = document.getElementById("connBadge");
     const spkBadge = document.getElementById("spkBadge");
+    const cntBadge = document.getElementById("cntBadge");
+    const dspBadge = document.getElementById("dspBadge");
     const transcript = document.getElementById("transcript");
 
     let ws = null, audioCtx = null, stream = null, processor = null;
-    let pending = [], activeTurnEl = null;
+    let pending = [], activeTurnEl = null, activeSpeaker = null;
 
     function downsample(input, inRate) {
       if (inRate === TARGET_SR) return input;
@@ -75,8 +79,8 @@
     }
 
     function speakerColor(speakerId) {
-      const num = parseInt(speakerId.replace(/\D/g, ""), 10);
-      return COLORS[num - 1] || "#64748b";
+      const num = parseInt(speakerId.replace(/\D/g, ""), 10) || 1;
+      return COLORS[(num - 1) % COLORS.length];
     }
 
     function setRtlMixedText(el, text) {
@@ -94,34 +98,60 @@
       if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
     }
 
+    function setTurnHeader(el, spk, tag, sim) {
+      const head = el.querySelector(".turn-head");
+      head.textContent = "";
+      const left = document.createElement("span");
+      const bold = document.createElement("b");
+      bold.textContent = spk;
+      left.appendChild(bold);
+      left.appendChild(document.createTextNode(` • ${tag}`));
+      const right = document.createElement("span");
+      right.textContent = `sim=${sim.toFixed(2)}`;
+      head.appendChild(left);
+      head.appendChild(right);
+    }
+
     function renderEvent(ev) {
       if (typeof ev.rms === "number") {
         meter.style.width = Math.min(100, Math.round(ev.rms * 700)) + "%";
       }
+      if (typeof ev.num_speakers === "number") {
+        cntBadge.textContent = `Speakers: ${ev.num_speakers} / ${ev.max_speakers || 20}`;
+      }
+      if (typeof ev.snr_db === "number") {
+        const ms = typeof ev.chunk_proc_ms === "number" ? ` • ${ev.chunk_proc_ms.toFixed(0)} ms` : "";
+        dspBadge.textContent = `SNR ${ev.snr_db.toFixed(1)} dB${ms}`;
+      }
       if (ev.type === "silence") return;
+      if (ev.type === "stopped") {
+        activeTurnEl = null;
+        return;
+      }
       if (ev.type === "reset") {
         transcript.innerHTML = "";
         activeTurnEl = null;
+        activeSpeaker = null;
         spkBadge.textContent = "Speaker: —";
+        cntBadge.textContent = "Speakers: 0 / 20";
         return;
       }
 
-      const matching = ev.speaker_id === "Speaker …";
-      const tag = matching ? (ev.type === "final" ? "Too little speech" : "Identifying voice")
-        : ev.speaker_id === "Speaker unknown" ? "No confident match"
-        : ev.is_new_speaker ? "New speaker" : ev.is_same_speaker ? "Same speaker" : "Speaker switched";
-      const similarity = matching ? "" : `sim=${ev.similarity.toFixed(2)}`;
-      spkBadge.textContent = `${ev.speaker_id} • ${tag}${similarity ? ` (${similarity})` : ""}`;
+      const tag = ev.speaker_id === "Speaker unknown"
+        ? "Unknown"
+        : (ev.is_same_speaker ? "Same speaker" : (ev.is_new_speaker ? "New speaker" : "Speaker switched"));
+      spkBadge.textContent = `${ev.speaker_id} • ${tag} (sim=${ev.similarity.toFixed(2)})`;
 
-      if (!activeTurnEl) {
+      if (!activeTurnEl || activeSpeaker !== ev.speaker_id) {
         if (transcript.querySelector(".sub")) transcript.innerHTML = "";
         activeTurnEl = document.createElement("div");
         activeTurnEl.className = "turn";
-        activeTurnEl.innerHTML = `<div class="turn-head"></div><div class="turn-text" dir="rtl"></div>`;
+        activeTurnEl.style.borderRightColor = speakerColor(ev.speaker_id);
+        activeTurnEl.innerHTML = '<div class="turn-head"></div><div class="turn-text" dir="rtl"></div>';
         transcript.appendChild(activeTurnEl);
+        activeSpeaker = ev.speaker_id;
       }
-      activeTurnEl.style.borderRightColor = speakerColor(ev.speaker_id);
-      activeTurnEl.querySelector(".turn-head").innerHTML = `<span><b>${ev.speaker_id}</b> • ${tag}</span><span>${similarity}</span>`;
+      setTurnHeader(activeTurnEl, ev.speaker_id, tag, ev.similarity);
       setRtlMixedText(activeTurnEl.querySelector(".turn-text"), ev.text || "");
       if (ev.type === "final") activeTurnEl = null;
     }
@@ -133,13 +163,7 @@
         connBadge.textContent = "Listening";
         startBtn.disabled = true;
         stopBtn.disabled = false;
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-        } catch (err) {
-          ws.close();
-          ws.onclose = () => { connBadge.textContent = "Microphone unavailable"; startBtn.disabled = false; stopBtn.disabled = true; };
-          return;
-        }
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
         audioCtx = new AudioContext();
         const src = audioCtx.createMediaStreamSource(stream);
         processor = audioCtx.createScriptProcessor(4096, 1, 1);
@@ -154,11 +178,7 @@
         src.connect(processor);
         processor.connect(audioCtx.destination);
       };
-      ws.onmessage = (m) => {
-        const ev = JSON.parse(m.data);
-        if (ev.type === "stopped") { ws.close(); return; }
-        renderEvent(ev);
-      };
+      ws.onmessage = (m) => renderEvent(JSON.parse(m.data));
       ws.onclose = () => { connBadge.textContent = "Disconnected"; startBtn.disabled = false; stopBtn.disabled = true; };
     };
 
@@ -167,8 +187,11 @@
       if (stream) stream.getTracks().forEach((t) => t.stop());
       if (audioCtx) audioCtx.close();
       if (ws && ws.readyState === 1) {
-        if (pending.length) ws.send(toInt16Buffer(pending));
-        ws.send(JSON.stringify({ action: "finish" }));
+        const activeWs = ws;
+        activeWs.send(JSON.stringify({ action: "finish" }));
+        setTimeout(() => activeWs.close(), 120);
+      } else if (ws) {
+        ws.close();
       }
       pending = [];
     };

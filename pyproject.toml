@@ -24,7 +24,7 @@ data = ["datasets>=3.0.0", "soundfile>=0.12.0", "sentencepiece>=0.2.0"]
 train = ["accelerate>=1.0.0", "wandb>=0.18.0", "tensorboard>=2.17.0"]
 eval = ["jiwer>=3.0.0", "onnx>=1.16.0", "onnxruntime>=1.19.0"]
 cloud = ["modal>=0.68.0"]
-demo = ["starlette>=0.45.0", "uvicorn>=0.30.0", "websockets>=14.0"]
+demo = ["starlette>=0.45.0", "uvicorn>=0.30.0", "websockets>=14.0", "sherpa-onnx>=2.0.0"]
 dev = ["pytest>=8.0.0", "ruff>=0.7.0", "httpx>=0.27.0"]
 
 [tool.hatch.build.targets.wheel]

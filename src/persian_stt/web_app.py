@@ -1,8 +1,11 @@
-"""Real-time Starlette WebSocket microphone prototype with online speaker tracking."""
+"""Real-time Starlette WebSocket prototype: DSP denoiser -> streaming STT || 20-speaker tracker."""
 
+import asyncio
 import json
+import time
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -14,6 +17,7 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from persian_stt.arch import ARCH_REGISTRY, BaseSTT
+from persian_stt.dsp import StreamingSpeechEnhancer
 from persian_stt.speaker import (
     MelStatsEmbedder,
     OnlineSpeakerTracker,
@@ -25,17 +29,16 @@ STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
 SAMPLE_RATE = 16000
 CHUNK_MS = 160
 MIN_SPEAKER_SAMPLES = int(SAMPLE_RATE * 0.64)  # 0.64s voiced audio before first embedding
+SPEAKER_WINDOW_SAMPLES = int(SAMPLE_RATE * 1.44)  # rolling 1.44s voiced window for per-chunk ID
 SILENCE_CHUNKS_TO_FINAL = 3
 
 
 class LiveSTT(Protocol):
     def stream_step(self, chunk_16k: torch.Tensor, state: Any = None) -> tuple[str, Any]: ...
 
-    def finish_stream(self, state: Any) -> tuple[str, Any]: ...
-
 
 class DemoStubSTT(BaseSTT):
-    """Placeholder BaseSTT used until Phase 3 FastConformer-CTC weights are trained."""
+    """Placeholder BaseSTT used when no trained ASR checkpoint is loaded."""
 
     spec = ARCH_REGISTRY["v1_fastconformer_ctc"]
 
@@ -44,7 +47,7 @@ class DemoStubSTT(BaseSTT):
 
     def decode_greedy(self, wav_16k: torch.Tensor, lengths: torch.Tensor) -> list[str]:
         return [
-            f"[listening {length.item() / SAMPLE_RATE:.1f}s — awaiting Phase 3 fa-IR+en weights]"
+            f"[listening {length.item() / SAMPLE_RATE:.1f}s — awaiting ASR weights]"
             for length in lengths
         ]
 
@@ -53,18 +56,32 @@ class DemoStubSTT(BaseSTT):
     ) -> tuple[str, Any]:
         total_samples = int(state or 0) + int(chunk_16k.numel())
         sec = total_samples / SAMPLE_RATE
-        return f"[prototype mic active {sec:.1f}s — awaiting Phase 3 fa-IR+en weights]", total_samples
+        return f"[prototype mic active {sec:.1f}s — awaiting ASR weights]", total_samples
+
+    def finish_stream(self, state: Any) -> tuple[str, Any]:
+        sec = int(state or 0) / SAMPLE_RATE
+        return f"[prototype mic active {sec:.1f}s — awaiting ASR weights]", None
+
+
+def _finish_stt_stream(stt: LiveSTT, state: Any, fallback_text: str) -> str:
+    finish_fn = getattr(stt, "finish_stream", None)
+    if callable(finish_fn) and state is not None:
+        text, _ = finish_fn(state)
+        return str(text)
+    return fallback_text
 
 
 def create_app(
     stt_model: LiveSTT | None = None,
     embedder: SpeakerEmbedder | None = None,
-    speaker_threshold: float = 0.72,
+    speaker_threshold: float = 0.46,
     vad_rms_threshold: float = 0.012,
-    max_speakers: int = 3,
+    max_speakers: int = 20,
+    confirm_chunks: int = 2,
+    enable_dsp: bool = True,
     vad_factory: Callable[[], Callable[[torch.Tensor], bool]] | None = None,
 ) -> Starlette:
-    """Create the real-time WebSocket STT + speaker-tracking Starlette application."""
+    """Create Starlette app: DSP filter -> VAD -> parallel STT + per-chunk speaker tracking."""
     active_stt: LiveSTT = stt_model if stt_model is not None else DemoStubSTT()
     active_embedder: SpeakerEmbedder = embedder if embedder is not None else MelStatsEmbedder()
     model_loaded = stt_model is not None
@@ -79,14 +96,21 @@ def create_app(
                 "sample_rate": SAMPLE_RATE,
                 "chunk_ms": CHUNK_MS,
                 "model_loaded": model_loaded,
+                "dsp_enabled": enable_dsp,
                 "speech_filter": vad_factory is not None,
                 "speaker_threshold": speaker_threshold,
+                "max_speakers": max_speakers,
             }
         )
 
     async def ws_live(websocket: WebSocket) -> None:
         await websocket.accept()
-        tracker = OnlineSpeakerTracker(threshold=speaker_threshold, max_speakers=max_speakers)
+        enhancer = StreamingSpeechEnhancer(sample_rate=SAMPLE_RATE) if enable_dsp else None
+        tracker = OnlineSpeakerTracker(
+            threshold=speaker_threshold,
+            max_speakers=max_speakers,
+            confirm_chunks=confirm_chunks,
+        )
         voice_activity = vad_factory() if vad_factory else None
         preroll: deque[torch.Tensor] = deque(maxlen=2)
         voiced_chunks: list[torch.Tensor] = []
@@ -94,33 +118,37 @@ def create_app(
         silent_chunks = 0
         stt_state: Any = None
         last_text = ""
-        last_decision = SpeakerDecision(
-            speaker_id="Speaker 1",
-            is_same_speaker=True,
-            is_new_speaker=True,
-            similarity=1.0,
-        )
+        last_decision = SpeakerDecision("Speaker 1", True, True, 1.0)
         turn_has_decision = False
+        pool = ThreadPoolExecutor(max_workers=2)
+        loop = asyncio.get_running_loop()
 
-        def _update_speaker() -> SpeakerDecision:
-            window = torch.cat(voiced_chunks, dim=0)[-SAMPLE_RATE * 2 :]
-            emb = active_embedder(window)
-            return tracker.update(emb)
+        def _rolling_speaker_window() -> torch.Tensor:
+            return torch.cat(voiced_chunks, dim=0)[-SPEAKER_WINDOW_SAMPLES:]
 
-        async def _finish_turn(rms: float) -> None:
+        async def _finish_turn(rms: float, snr_db: float, proc_ms: float) -> None:
             nonlocal stt_state, last_text, last_decision, turn_has_decision
             nonlocal voiced_total, silent_chunks
-            if stt_state is not None:
-                last_text, stt_state = active_stt.finish_stream(stt_state)
+            final_text = _finish_stt_stream(active_stt, stt_state, last_text)
             if not turn_has_decision and voiced_total >= 4000:
-                last_decision = _update_speaker()
+                emb = await loop.run_in_executor(pool, active_embedder, _rolling_speaker_window())
+                last_decision = tracker.update(emb, is_turn_start=True)
                 turn_has_decision = True
-            await websocket.send_json({
-                "type": "final", "speaker_id": last_decision.speaker_id if turn_has_decision else "Speaker …",
-                "is_same_speaker": last_decision.is_same_speaker,
-                "is_new_speaker": last_decision.is_new_speaker,
-                "similarity": last_decision.similarity, "rms": round(rms, 4), "text": last_text,
-            })
+            await websocket.send_json(
+                {
+                    "type": "final",
+                    "speaker_id": last_decision.speaker_id if turn_has_decision else "Speaker …",
+                    "is_same_speaker": last_decision.is_same_speaker,
+                    "is_new_speaker": last_decision.is_new_speaker,
+                    "similarity": last_decision.similarity,
+                    "num_speakers": tracker.num_speakers,
+                    "max_speakers": max_speakers,
+                    "rms": round(rms, 4),
+                    "snr_db": round(snr_db, 1),
+                    "chunk_proc_ms": round(proc_ms, 1),
+                    "text": final_text,
+                }
+            )
             voiced_chunks.clear()
             voiced_total = silent_chunks = 0
             stt_state = None
@@ -136,6 +164,8 @@ def create_app(
                 if msg.get("text") is not None:
                     payload = json.loads(msg["text"])
                     if payload.get("action") == "reset":
+                        if enhancer is not None:
+                            enhancer.reset()
                         tracker.reset()
                         preroll.clear()
                         voice_activity = vad_factory() if vad_factory else None
@@ -147,38 +177,88 @@ def create_app(
                         await websocket.send_json({"type": "reset", "status": "ok"})
                     elif payload.get("action") == "finish":
                         if voiced_total:
-                            await _finish_turn(0.0)
+                            await _finish_turn(0.0, 0.0, 0.0)
                         await websocket.send_json({"type": "stopped"})
                     continue
 
                 raw = msg.get("bytes")
                 if not raw:
                     continue
-
                 if len(raw) % 2 or len(raw) > SAMPLE_RATE * 2:
                     await websocket.close(code=1003, reason="Expected at most 1 s of mono PCM16")
                     return
+
+                t0 = time.perf_counter()
                 pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-                wav = torch.from_numpy(pcm)
-                if wav.numel() == 0:
+                raw_wav = torch.from_numpy(pcm)
+                if raw_wav.numel() == 0:
                     continue
 
-                rms = float(wav.pow(2).mean().sqrt())
-                is_speech = voice_activity(wav) if voice_activity is not None else rms >= vad_rms_threshold
+                # Stage 1: Stateful DSP pre-processing & spectral denoising
+                if enhancer is not None:
+                    den = enhancer.process_chunk(raw_wav)
+                    clean_wav, rms, snr_db = den.clean_wav, den.clean_rms, den.est_snr_db
+                else:
+                    clean_wav = raw_wav
+                    rms = float(raw_wav.pow(2).mean().sqrt())
+                    snr_db = 20.0
+
+                # Stage 2: Speech gating
+                is_speech = (
+                    voice_activity(clean_wav) if voice_activity is not None else rms >= vad_rms_threshold
+                )
+
                 if is_speech:
-                    speech = torch.cat((*preroll, wav)) if preroll else wav
+                    speech = torch.cat((*preroll, clean_wav)) if preroll else clean_wav
                     preroll.clear()
                     silent_chunks = 0
-                    voiced_chunks.append(wav)
-                    while len(voiced_chunks) > 1 and sum(c.numel() for c in voiced_chunks[1:]) >= SAMPLE_RATE * 2:
+                    voiced_chunks.append(clean_wav)
+                    while (
+                        len(voiced_chunks) > 1
+                        and sum(c.numel() for c in voiced_chunks[1:]) >= SPEAKER_WINDOW_SAMPLES
+                    ):
                         voiced_chunks.pop(0)
-                    voiced_total += wav.numel()
+                    voiced_total += clean_wav.numel()
 
-                    if voiced_total >= MIN_SPEAKER_SAMPLES and not turn_has_decision:
-                        last_decision = _update_speaker()
+                    # Stage 3: Run Streaming STT and Per-Chunk Feature Speaker Detection in parallel
+                    stt_fut = loop.run_in_executor(pool, active_stt.stream_step, speech, stt_state)
+                    if voiced_total >= MIN_SPEAKER_SAMPLES:
+                        spk_win = _rolling_speaker_window()
+                        emb_fut = loop.run_in_executor(pool, active_embedder, spk_win)
+                        (next_text, next_state), emb = await asyncio.gather(stt_fut, emb_fut)
+                        prev_speaker = last_decision.speaker_id
+                        was_decided = turn_has_decision
+                        last_decision = tracker.update(emb, is_turn_start=(not was_decided))
                         turn_has_decision = True
 
-                    last_text, stt_state = active_stt.stream_step(speech, stt_state)
+                        # If speaker switched mid-turn without a pause, finalize previous speaker card
+                        if was_decided and last_decision.speaker_id != prev_speaker:
+                            proc_ms = (time.perf_counter() - t0) * 1000.0
+                            await websocket.send_json(
+                                {
+                                    "type": "final",
+                                    "speaker_id": prev_speaker,
+                                    "is_same_speaker": True,
+                                    "is_new_speaker": False,
+                                    "similarity": last_decision.similarity,
+                                    "num_speakers": tracker.num_speakers,
+                                    "max_speakers": max_speakers,
+                                    "rms": round(rms, 4),
+                                    "snr_db": round(snr_db, 1),
+                                    "chunk_proc_ms": round(proc_ms, 1),
+                                    "text": _finish_stt_stream(active_stt, stt_state, last_text),
+                                }
+                            )
+                            voiced_chunks = voiced_chunks[-4:]
+                            voiced_total = sum(c.numel() for c in voiced_chunks)
+                            next_text, next_state = await loop.run_in_executor(
+                                pool, active_stt.stream_step, clean_wav, None
+                            )
+                    else:
+                        next_text, next_state = await stt_fut
+
+                    last_text, stt_state = next_text, next_state
+                    proc_ms = (time.perf_counter() - t0) * 1000.0
                     await websocket.send_json(
                         {
                             "type": "partial",
@@ -186,23 +266,39 @@ def create_app(
                             "is_same_speaker": last_decision.is_same_speaker,
                             "is_new_speaker": last_decision.is_new_speaker,
                             "similarity": last_decision.similarity,
+                            "num_speakers": tracker.num_speakers,
+                            "max_speakers": max_speakers,
                             "rms": round(rms, 4),
+                            "snr_db": round(snr_db, 1),
+                            "chunk_proc_ms": round(proc_ms, 1),
                             "text": last_text,
                         }
                     )
                 else:
                     if voiced_total > 0:
-                        # Preserve pauses so chunk timing and lookahead remain continuous.
-                        last_text, stt_state = active_stt.stream_step(wav, stt_state)
+                        last_text, stt_state = await loop.run_in_executor(
+                            pool, active_stt.stream_step, clean_wav, stt_state
+                        )
                         silent_chunks += 1
                         if silent_chunks >= SILENCE_CHUNKS_TO_FINAL:
-                            await _finish_turn(rms)
+                            proc_ms = (time.perf_counter() - t0) * 1000.0
+                            await _finish_turn(rms, snr_db, proc_ms)
                             continue
                     elif voice_activity is not None:
-                        preroll.append(wav)
-                    await websocket.send_json({"type": "silence", "rms": round(rms, 4)})
+                        preroll.append(clean_wav)
+                    await websocket.send_json(
+                        {
+                            "type": "silence",
+                            "rms": round(rms, 4),
+                            "snr_db": round(snr_db, 1),
+                            "num_speakers": tracker.num_speakers,
+                            "max_speakers": max_speakers,
+                        }
+                    )
         except WebSocketDisconnect:
             return
+        finally:
+            pool.shutdown(wait=False)
 
     return Starlette(
         routes=[

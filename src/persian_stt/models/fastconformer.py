@@ -27,7 +27,6 @@ from persian_stt.arch import ARCH_REGISTRY, ArchSpec, BaseSTT, load_arch_spec
 from persian_stt.data.audio import LogMelSpecAugment
 from persian_stt.data.tokenizer import BilingualCTCTokenizer
 
-
 # --- 1. Subsampling: 10 ms mel frames -> 80 ms encoder frames ---------------
 
 class CausalConvSubsampling8x(nn.Module):

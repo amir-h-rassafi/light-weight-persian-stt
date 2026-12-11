@@ -85,6 +85,7 @@ def test_shuffled_batches_keeps_tail_and_empty_transcripts(tmp_path: Path):
 
 def test_empty_probe_stops_training_and_saves(tmp_path: Path, monkeypatch):
     from dataclasses import replace
+
     from persian_stt.models.streaming import StreamingCTC
     spec = replace(ARCH_REGISTRY['v2_streaming_ctc'], d_model=32, n_layers=1, vocab_size=8)
     model = StreamingCTC(spec)

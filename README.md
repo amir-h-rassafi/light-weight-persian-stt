@@ -35,12 +35,9 @@ Training method, bilingual tokenizer & hyperparameters: [`docs/training-approach
 For live Persian captions with speech filtering and speaker labels, use the [pretrained mic demo setup](docs/live-mic.md). It uses the compact streaming Rizeh model and does not require training a checkpoint first.
 
 ```bash
-uv sync --extra dev --extra demo --extra data --extra train --extra eval
+uv sync --all-extras
 uv run python scripts/check_env.py
 uv run python scripts/sync_readme_metrics.py --check
 uv run pytest -v
-uv run python scripts/smoke_phase2.py
-uv run python scripts/train.py --mode smoke --arch v2_streaming_ctc --steps 500
-uv run python scripts/eval.py --checkpoint checkpoints/smoke_v2_streaming_ctc/latest --fa-limit 10 --cs-limit 10
-uv run python scripts/run_web.py --checkpoint checkpoints/smoke_v2_streaming_ctc/latest   # http://127.0.0.1:8000
+uv run python scripts/run_web.py   # http://127.0.0.1:8000 (DSP + Silero VAD + CAM++ 20-speaker + Rizeh STT)
 ```
