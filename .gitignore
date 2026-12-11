@@ -1,0 +1,35 @@
+# Python & uv artifacts
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# Data, checkpoints & heavy binaries
+data/raw/
+data/processed/
+data/cache/
+checkpoints/
+outputs/
+results/
+wandb/
+runs/
+*.safetensors
+*.pt
+*.pth
+*.onnx
+
+# Audio outputs (keep small curated demo clips under assets/)
+*.wav
+*.mp3
+*.flac
+!assets/**/*.wav
+
+# Secrets & local tool configs
+.env
+.env.*
+.modal.toml
