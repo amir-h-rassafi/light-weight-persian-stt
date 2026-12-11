@@ -1,0 +1,26 @@
+arch_id: v1_fastconformer_ctc
+version: "1.0.0"
+locale: fa-IR
+license: MIT
+hf_target: amirrassafi/light-weight-persian-stt-v1
+
+sample_rate: 16000
+n_mels: 80
+subsampling_factor: 8
+frame_stride_ms: 80
+vocab_size: 512
+d_model: 256
+n_layers: 12
+n_heads: 4
+streaming_chunk_ms: 160
+
+local_6gb:
+  precision: bf16
+  grad_checkpointing: false
+  batch_size: 8
+  grad_accum_steps: 4
+  num_workers: 1
+
+modal:
+  budget_usd: 30
+  train_gpu: L40S

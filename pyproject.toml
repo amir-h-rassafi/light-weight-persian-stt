@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "persian-stt"
+version = "0.1.0"
+description = "Lightweight real-time streaming Iranian Persian (fa-IR) Speech-to-Text in PyTorch."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Amir", email = "amir.h.rassafi@gmail.com" }]
+dependencies = [
+    "torch>=2.4.0",
+    "torchaudio>=2.4.0",
+    "safetensors>=0.4.0",
+    "huggingface-hub>=0.25.0",
+    "pyyaml>=6.0",
+    "numpy>=1.26.0,<2.3.0",
+]
+
+[project.optional-dependencies]
+data = ["datasets>=3.0.0", "soundfile>=0.12.0", "sentencepiece>=0.2.0"]
+train = ["accelerate>=1.0.0", "wandb>=0.18.0", "tensorboard>=2.17.0"]
+eval = ["jiwer>=3.0.0", "onnx>=1.16.0", "onnxruntime>=1.19.0"]
+cloud = ["modal>=0.68.0"]
+demo = ["gradio>=5.0.0", "sounddevice>=0.5.0"]
+dev = ["pytest>=8.0.0", "ruff>=0.7.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/persian_stt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

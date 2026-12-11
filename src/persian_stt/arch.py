@@ -1,0 +1,88 @@
+"""Versioned PyTorch architecture contract and registry for streaming STT."""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import torch
+import yaml
+
+
+@dataclass(frozen=True)
+class ArchSpec:
+    arch_id: str
+    version: str
+    locale: str
+    license: str
+    hf_target: str
+    sample_rate: int
+    n_mels: int
+    subsampling_factor: int
+    frame_stride_ms: int
+    vocab_size: int
+    d_model: int
+    n_layers: int
+    n_heads: int
+    streaming_chunk_ms: int
+
+
+ARCH_REGISTRY: dict[str, ArchSpec] = {
+    "v1_fastconformer_ctc": ArchSpec(
+        arch_id="v1_fastconformer_ctc",
+        version="1.0.0",
+        locale="fa-IR",
+        license="MIT",
+        hf_target="amirrassafi/light-weight-persian-stt-v1",
+        sample_rate=16000,
+        n_mels=80,
+        subsampling_factor=8,
+        frame_stride_ms=80,
+        vocab_size=512,
+        d_model=256,
+        n_layers=12,
+        n_heads=4,
+        streaming_chunk_ms=160,
+    )
+}
+
+
+def load_arch_spec(yaml_path: str | Path) -> ArchSpec:
+    """Load and validate an ArchSpec from a YAML config file."""
+    data = yaml.safe_load(Path(yaml_path).read_text(encoding="utf-8"))
+    return ArchSpec(
+        arch_id=data["arch_id"],
+        version=str(data["version"]),
+        locale=data["locale"],
+        license=data["license"],
+        hf_target=data["hf_target"],
+        sample_rate=int(data["sample_rate"]),
+        n_mels=int(data["n_mels"]),
+        subsampling_factor=int(data["subsampling_factor"]),
+        frame_stride_ms=int(data["frame_stride_ms"]),
+        vocab_size=int(data["vocab_size"]),
+        d_model=int(data["d_model"]),
+        n_layers=int(data["n_layers"]),
+        n_heads=int(data["n_heads"]),
+        streaming_chunk_ms=int(data["streaming_chunk_ms"]),
+    )
+
+
+class BaseSTT(torch.nn.Module, ABC):
+    """Shared PyTorch contract decoupling data/eval pipelines from model versions."""
+
+    spec: ArchSpec
+
+    @abstractmethod
+    def compute_loss(self, batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+        """Compute training loss dictionary (must include 'loss')."""
+
+    @abstractmethod
+    def decode_greedy(self, wav_16k: torch.Tensor, lengths: torch.Tensor) -> list[str]:
+        """Run offline greedy CTC decoding on 16 kHz mono waveforms."""
+
+    @abstractmethod
+    def stream_step(
+        self, chunk_16k: torch.Tensor, state: Any | None = None
+    ) -> tuple[str, Any]:
+        """Process one streaming 16 kHz audio chunk and return incremental text + state."""
