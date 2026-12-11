@@ -1,7 +1,7 @@
 # Lightweight Persian STT (`fa-IR` + `en`)
 
 ## Goal
-Build a lightweight, high-accuracy, **real-time streaming Iranian Persian (`fa-IR`) Speech-to-Text** model in **PyTorch** that also handles **Persian–English code-switching & technical idioms**—built step-by-step to learn every layer, run natively on laptops and mobile (`<60 MB` INT8), and release open-source (MIT) on [`huggingface.co/amirrassafi`](https://huggingface.co/amirrassafi).
+Build a lightweight, high-accuracy, **real-time streaming Iranian Persian (`fa-IR`) Speech-to-Text** model in **PyTorch** with **Persian–English code-switching** and **online same/different speaker tracking**—built step-by-step to learn every layer, run natively in a browser mic prototype, laptops, and mobile (`<60 MB` INT8), and release open-source (MIT) on [`huggingface.co/amirrassafi`](https://huggingface.co/amirrassafi).
 
 ## Experiment Tracker
 Training method, bilingual tokenizer & hyperparameters: [`docs/training-approach.md`](docs/training-approach.md) | Ledger: [`experiments/runs.jsonl`](experiments/runs.jsonl)
@@ -14,7 +14,7 @@ Training method, bilingual tokenizer & hyperparameters: [`docs/training-approach
 <!-- METRICS_TABLE_END -->
 
 ## Materials
-- **Stack:** Python 3.12, `uv`, PyTorch (`bf16`), `torchaudio`, SentencePiece (`1,024` `fa+en` vocab), HF `datasets`, ONNX Runtime
+- **Stack:** Python 3.12, `uv`, PyTorch (`bf16`), `torchaudio`, SentencePiece (`1,024` `fa+en` vocab), Starlette WebSockets, HF `datasets`, ONNX Runtime
 - **Architectures (`v1`):** `v1_fastconformer_ctc` (**20.0M**, `12L d=256`) & `v1_fastconformer_med` (**58.9M**, `16L d=384`) — 16 kHz Log-Mel → 8x Conv Subsampling (`80 ms` stride) → Chunk-Streaming Conformer (`160 ms`) → CTC
 - **Datasets:** `Thomcles/Persian-Farsi-Speech` (Apache-2.0), `Thomcles/YodaLingua-Farsi` (CC BY 4.0), `hammseda/persian-english-codeswitch-speech` (CC BY 4.0), `google/fleurs` (`fa_ir`); `ParsVoice` (`CC-BY-NC-4.0`) disabled by default
 - **Compute:** Local RTX 3050 (6 GB VRAM) for dev/smoke/eval + Modal ($30/mo budget) for full training
@@ -26,10 +26,11 @@ Training method, bilingual tokenizer & hyperparameters: [`docs/training-approach
 4. [Phase 4 — WER/CER, CS-WER & Streaming Latency Evaluation](docs/phase-4-eval.md)
 5. [Phase 5 — INT8/ONNX Export, Live Mic Demo & HF Release](docs/phase-5-release.md)
 
-## Quick Check
+## Quick Check & Live Mic Prototype
 ```bash
-uv sync --extra dev
+uv sync --extra dev --extra demo
 uv run python scripts/check_env.py
 uv run python scripts/sync_readme_metrics.py --check
 uv run pytest -v
+uv run python scripts/run_web.py   # open http://127.0.0.1:8000
 ```
