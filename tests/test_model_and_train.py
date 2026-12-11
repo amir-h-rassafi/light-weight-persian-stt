@@ -72,3 +72,33 @@ def test_train_loop_resume_and_checkpoint_roundtrip(tmp_path: Path) -> None:
     t_reload, _ = reloaded.stream_step(wav)
     assert isinstance(t_orig, str) and isinstance(t_reload, str)
     assert t_reload == FastConformerCTC.from_pretrained(out_dir / "latest", device="cpu").eval().stream_step(wav)[0]
+
+
+def test_shuffled_batches_keeps_tail_and_empty_transcripts(tmp_path: Path):
+    from persian_stt.training.trainer import shuffled_batches
+    tok = train_bilingual_tokenizer(['سلام دنیا'] * 4, tmp_path / 'tok', 128)
+    samples = [{'wav_16k': torch.ones(1600 + i), 'text': ''} for i in range(5)]
+    batches = list(shuffled_batches(iter(samples), tok, batch_size=2, buffer_size=4))
+    assert sum(len(b['wav_lengths']) for b in batches) == 5
+    assert all((b['target_lengths'] == 0).all() for b in batches)
+
+
+def test_empty_probe_stops_training_and_saves(tmp_path: Path, monkeypatch):
+    from dataclasses import replace
+    from persian_stt.models.streaming import StreamingCTC
+    spec = replace(ARCH_REGISTRY['v2_streaming_ctc'], d_model=32, n_layers=1, vocab_size=8)
+    model = StreamingCTC(spec)
+    monkeypatch.setattr(model, 'decode_greedy', lambda *a, **k: [''])
+    wav = torch.randn(1600)
+    batch = {'wav_16k': wav[None], 'wav_lengths': torch.tensor([1600]),
+             'targets': torch.tensor([[2]]), 'target_lengths': torch.tensor([1])}
+    def batches():
+        while True:
+            yield batch
+    summary = train_loop(model, batches(), TrainConfig(
+        steps=5, log_every=1, save_every=5, out_dir=str(tmp_path),
+        stop_on_empty=True, augment=False,
+    ), device='cpu', eval_sample={'wav_16k': wav, 'text': 'سلام'})
+    assert summary['steps'] == 1
+    assert summary['stop_reason'] == 'empty_probe'
+    assert torch.load(tmp_path / 'latest/trainer_state.pt', weights_only=True)['step'] == 1

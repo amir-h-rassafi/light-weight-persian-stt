@@ -1,0 +1,22 @@
+{
+  "checkpoint_step": 250,
+  "split": "FLEURS fa_ir validation",
+  "clips": 24,
+  "device": "cuda",
+  "precision": "fp32",
+  "baseline_wer_norm": 135.91,
+  "clean": {
+    "wer_norm": 100.0,
+    "cer_norm": 100.0,
+    "wer_strict_zwnj": 100.0,
+    "cer_strict_zwnj": 100.0,
+    "empty_clips": 24
+  },
+  "gaussian_10db": {
+    "wer_norm": 100.0,
+    "cer_norm": 100.0,
+    "wer_strict_zwnj": 100.0,
+    "cer_strict_zwnj": 100.0,
+    "empty_clips": 24
+  }
+}

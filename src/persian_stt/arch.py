@@ -27,6 +27,9 @@ class ArchSpec:
     streaming_chunk_ms: int
     conv_kernel: int = 9
     ffn_mult: int = 4
+    bounded_streaming: bool = False
+    right_context_ms: int = 0
+    left_context_ms: int = 2560
 
     def estimate_params_m(self) -> float:
         """Design-count of FastConformer-CTC weights, in millions. Biases and norms are omitted."""
@@ -46,6 +49,13 @@ class ArchSpec:
 
 # Same modules in fastconformer.py. Only width and depth change.
 ARCH_REGISTRY: dict[str, ArchSpec] = {
+    "v2_streaming_ctc": ArchSpec(
+        arch_id="v2_streaming_ctc", version="2.0.0", locale="fa-IR+en", license="MIT",
+        hf_target="amirrassafi/light-weight-persian-stt-v2",
+        sample_rate=16000, n_mels=80, subsampling_factor=8, frame_stride_ms=80,
+        vocab_size=512, d_model=352, n_layers=16, n_heads=4,
+        streaming_chunk_ms=320, bounded_streaming=True, right_context_ms=160,
+    ),
     # 20.0M. This is the model the Modal run trains.
     "v1_fastconformer_ctc": ArchSpec(
         arch_id="v1_fastconformer_ctc",
@@ -107,6 +117,9 @@ def load_arch_spec(yaml_path: str | Path) -> ArchSpec:
         streaming_chunk_ms=int(data["streaming_chunk_ms"]),
         conv_kernel=int(data.get("conv_kernel", 9)),
         ffn_mult=int(data.get("ffn_mult", 4)),
+        bounded_streaming=bool(data.get("bounded_streaming", False)),
+        right_context_ms=int(data.get("right_context_ms", 0)),
+        left_context_ms=int(data.get("left_context_ms", 2560)),
     )
 
 
@@ -114,6 +127,10 @@ class BaseSTT(torch.nn.Module, ABC):
     """Shared PyTorch contract decoupling data/eval pipelines from model versions."""
 
     spec: ArchSpec
+
+    def finish_stream(self, state: Any) -> tuple[str, Any]:
+        """Flush buffered audio at an utterance boundary."""
+        return self.stream_step(torch.empty(0), state)
 
     @abstractmethod
     def compute_loss(self, batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:

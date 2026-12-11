@@ -1,0 +1,15 @@
+{"step": 1, "loss": 17.11227035522461, "lr": 5.999999999999999e-06, "blank_fraction": 0.0, "min_alignment_margin": 76, "grad_norm": 60.613075256347656}
+{"step": 25, "loss": 6.126533031463623, "lr": 7.8e-05, "blank_fraction": 1.0, "min_alignment_margin": 66, "grad_norm": 7.600563049316406}
+{"step": 50, "loss": 5.891180038452148, "lr": 0.00015299999999999998, "blank_fraction": 1.0, "min_alignment_margin": 82, "grad_norm": 4.448404788970947}
+{"step": 75, "loss": 5.899076461791992, "lr": 0.00022799999999999999, "blank_fraction": 1.0, "min_alignment_margin": 61, "grad_norm": 2.8490006923675537}
+{"step": 100, "loss": 5.774703025817871, "lr": 0.0003, "blank_fraction": 1.0, "min_alignment_margin": 82, "grad_norm": 2.1559386253356934}
+{"step": 125, "loss": 6.070430755615234, "lr": 0.0002994577444780737, "blank_fraction": 1.0, "min_alignment_margin": 66, "grad_norm": 1.9012984037399292}
+{"step": 150, "loss": 5.810977935791016, "lr": 0.00029783510480423965, "blank_fraction": 1.0, "min_alignment_margin": 82, "grad_norm": 4.328745365142822}
+{"step": 175, "loss": 5.800370216369629, "lr": 0.0002951444302461922, "blank_fraction": 1.0, "min_alignment_margin": 68, "grad_norm": 3.5851633548736572}
+{"step": 200, "loss": 5.984537124633789, "lr": 0.0002914061984619919, "blank_fraction": 1.0, "min_alignment_margin": 83, "grad_norm": 6.884055137634277}
+{"step": 225, "loss": 5.794930458068848, "lr": 0.0002866488596527226, "blank_fraction": 1.0, "min_alignment_margin": 92, "grad_norm": 4.568079471588135}
+{"step": 250, "loss": 5.8678412437438965, "lr": 0.0002809086200392825, "blank_fraction": 0.9999999403953552, "min_alignment_margin": 76, "grad_norm": 2.219043731689453}
+{"step": 275, "loss": 5.908251762390137, "lr": 0.0002742291663111813, "blank_fraction": 1.0, "min_alignment_margin": 94, "grad_norm": 1.8246378898620605}
+{"step": 300, "loss": 5.920589447021484, "lr": 0.0002666613331444543, "blank_fraction": 0.9928571581840515, "min_alignment_margin": 88, "grad_norm": 1.9240686893463135}
+{"step": 325, "loss": 5.7195000648498535, "lr": 0.00025826271631908303, "blank_fraction": 1.0, "min_alignment_margin": 74, "grad_norm": 2.250532388687134}
+{"step": 350, "loss": 6.1957902908325195, "lr": 0.0002490972343803318, "blank_fraction": 0.9841897487640381, "min_alignment_margin": 80, "grad_norm": 9.588300704956055}

@@ -1,0 +1,18 @@
+{
+  "initial_loss": 19.314746856689453,
+  "final_loss": 0.001458889851346612,
+  "steps": 250.0,
+  "wer_norm": 0.0,
+  "cer_norm": 0.0,
+  "wer_strict_zwnj": 0.0,
+  "cer_strict_zwnj": 0.0,
+  "predictions": [
+    "این feature جدید کلی bug داره باید تا قبل از deadline فیکسش کنیم",
+    "این character جدید skill های خیلی خفنی داره باید حتما unlock اش کنم"
+  ],
+  "references": [
+    "این feature جدید کلی bug داره باید تا قبل از deadline فیکسش کنیم",
+    "این character جدید skill های خیلی خفنی داره باید حتما unlock اش کنم"
+  ],
+  "scope": "training-set memorization only; not held-out accuracy"
+}

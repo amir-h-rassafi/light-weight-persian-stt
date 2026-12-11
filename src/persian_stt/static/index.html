@@ -147,7 +147,11 @@
         src.connect(processor);
         processor.connect(audioCtx.destination);
       };
-      ws.onmessage = (m) => renderEvent(JSON.parse(m.data));
+      ws.onmessage = (m) => {
+        const ev = JSON.parse(m.data);
+        if (ev.type === "stopped") { ws.close(); return; }
+        renderEvent(ev);
+      };
       ws.onclose = () => { connBadge.textContent = "Disconnected"; startBtn.disabled = false; stopBtn.disabled = true; };
     };
 
@@ -155,7 +159,10 @@
       if (processor) processor.disconnect();
       if (stream) stream.getTracks().forEach((t) => t.stop());
       if (audioCtx) audioCtx.close();
-      if (ws) ws.close();
+      if (ws && ws.readyState === 1) {
+        if (pending.length) ws.send(toInt16Buffer(pending));
+        ws.send(JSON.stringify({ action: "finish" }));
+      }
       pending = [];
     };
 

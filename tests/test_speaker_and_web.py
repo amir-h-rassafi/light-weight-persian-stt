@@ -84,3 +84,33 @@ def test_web_app_health_and_websocket_speaker_turn_switch() -> None:
 
         ws.send_json({"action": "reset"})
         assert ws.receive_json() == {"type": "reset", "status": "ok"}
+
+
+def test_web_preserves_pause_and_flushes_before_stop():
+    from persian_stt.web_app import DemoStubSTT
+
+    class RecordingSTT(DemoStubSTT):
+        def __init__(self):
+            super().__init__()
+            self.samples = 0
+            self.flushed = False
+
+        def stream_step(self, chunk_16k, state=None):
+            self.samples += chunk_16k.numel()
+            return 'partial', self.samples
+
+        def finish_stream(self, state):
+            self.flushed = True
+            return 'tail included', state
+
+    model = RecordingSTT()
+    with TestClient(create_app(stt_model=model)).websocket_connect('/ws/live') as ws:
+        ws.send_bytes(_tone_pcm16(130))
+        assert ws.receive_json()['type'] == 'partial'
+        ws.send_bytes(np.zeros(2560, dtype=np.int16).tobytes())
+        assert ws.receive_json()['type'] == 'silence'
+        ws.send_json({'action': 'finish'})
+        assert ws.receive_json()['text'] == 'tail included'
+        assert ws.receive_json() == {'type': 'stopped'}
+    assert model.samples == 5120
+    assert model.flushed

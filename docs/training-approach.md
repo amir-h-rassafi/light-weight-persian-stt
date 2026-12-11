@@ -1,18 +1,30 @@
 # Training Approach & Hyperparameters (`fa-IR + en`)
 
-All runs in `experiments/runs.jsonl` share a causal-chunked **FastConformer-CTC** PyTorch architecture (`16 kHz` → `80` Log-Mel → `8x` depthwise conv subsampling → `80 ms` frame stride → `160 ms` streaming chunks). Diagram: [`src/persian_stt/models/ARCHITECTURE.md`](../src/persian_stt/models/ARCHITECTURE.md). **Target:** `< 5.0%` normalized `fa-IR` WER via our 3-step ladder below.
+The v1 runs in `experiments/runs.jsonl` share a causal-chunked **FastConformer-CTC** PyTorch architecture (`16 kHz` → `80` Log-Mel → `8x` depthwise conv subsampling → `80 ms` frame stride → `160 ms` streaming chunks). Diagram: [`src/persian_stt/models/ARCHITECTURE.md`](../src/persian_stt/models/ARCHITECTURE.md). **Target:** `< 5.0%` normalized `fa-IR` WER via our 3-step ladder below.
 
 ## Decision after the first Modal run
 
 `v1.0-small` on an L40S, resumed from step 50, logged through step 2350 of 10000 (`batch 16`, grad accumulation 2, `lr=1e-3`, warmup 1000). Loss fell from about 25 to about 6 in the first 50 steps, then stayed in a 5.6–6.0 band. Spikes to about 7.0 at steps 750, 1550, and 2350 match slower batches at the end of each data pass. The step-50 checkpoint decodes to empty text (`fa-IR` WER 100% on 100 FLEURS lines). That is the CTC blank plateau, not a diverging optimizer.
 
-**Next run is `v1_fastconformer_med` (58.9M).** The 20M net stays the laptop baseline. It is the largest tier that still fits the `< 60 MB` streaming cap, so there is no bigger model after this one. This run is still CTC only: `compute_loss` has no auxiliary attention head yet. Modal still trains on `yodalingua_fa`, `perle_fa_en_cs`, and `fleurs_fa_ir`, not the 85/10/5 mix below. Sub-5% stays the `v1.2-warmstart-lm` goal.
+**The original follow-up plan was `v1_fastconformer_med` (58.9M).** The 20M net stays the laptop baseline. It is the largest tier that still fits the `< 60 MB` streaming cap, so there is no bigger model after this one. This run is still CTC only: `compute_loss` has no auxiliary attention head yet. Modal still trains on `yodalingua_fa`, `perle_fa_en_cs`, and `fleurs_fa_ir`, not the 85/10/5 mix below. Sub-5% stays a goal for a future pretrained run.
 
 ```bash
 uv run modal run modal_app.py::train_modal --arch v1_fastconformer_med --lr 0.0008 --steps 10000
 ```
 
 Checkpoints go to `checkpoints/v1_fastconformer_med` and do not resume the 20M run. `modal_app.py` sets warmup to `min(2000, steps // 10)`, so this 10000-step run warms up for 1000 steps.
+
+## v2.0-streaming
+
+The [v2 architecture](streaming-v2.md) uses 512 bilingual BPE pieces and trains with CTC. Dynamic context uses full utterances in 50% of batches, 320 ms chunks in 25%, and 640 ms chunks in 25%. The deployment path always uses 320 ms chunks and 160 ms of right context. CTC requires at least one frame per target token, plus one for each adjacent repeat. The trainer reports the margin and raises if an alignment is impossible.
+
+The bounded Modal probe uses BF16, AdamW at `3e-4`, 100 warmup steps in a 1,000-step schedule, gradient clipping at 1.0, and a 25-step logging interval. It measures streamed WER and CER on FLEURS validation and leaves the official test split untouched. The follow-up runner ends training at the first empty fixed probe and saves the step and stop reason.
+
+```bash
+uv run --extra cloud modal run modal_streaming_probe.py
+```
+
+The probe requests at most 30 minutes on an L40S with a 15-minute CPU preparation timeout and no retries. At [Modal's public rates](https://modal.com/pricing), the listed GPU, requested CPU and RAM total about $1.19 at both timeouts, before image build, storage and egress. The recorded run stopped early. This command starts a paid run if the dedicated volume does not already contain a report.
 
 ## Model Tiers
 
@@ -23,7 +35,7 @@ Checkpoints go to `checkpoints/v1_fastconformer_med` and do not resume the 20M r
 
 ### `v1.1-med`
 - **Config:** [`configs/v1_fastconformer_med.yaml`](../configs/v1_fastconformer_med.yaml) — `16` layers, `d_model=384`, `6` heads, `conv_kernel=9`, `ffn_mult=4` → **58.9M params** (`~59 MB` INT8).
-- **Goal:** Next training run. More capacity for Persian acoustics on the same streaming stack. The planned CTC + auxiliary attention loss is not in the trainer yet, so this run is CTC only. The attention head, once added, is dropped at export.
+- **Goal:** More capacity for Persian acoustics on the same streaming stack. The planned CTC + auxiliary attention loss is not in the trainer yet, so this run is CTC only. The attention head, once added, is dropped at export.
 - **Optimizer:** AdamW (`lr=8e-4`, `weight_decay=1e-3`), cosine decay, BF16. Pass `--lr 0.0008`. Warmup follows the Modal cap above, not 5000 steps.
 
 ### `v1.2-warmstart-lm`

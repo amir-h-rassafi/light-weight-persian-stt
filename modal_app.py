@@ -92,11 +92,12 @@ def train_modal(
     allow_non_commercial: bool = False,
 ) -> str:
     """Run resumable BF16 FastConformer-CTC training on Modal L40S."""
+    from persian_stt.arch import ARCH_REGISTRY
     from persian_stt.data import BilingualCTCTokenizer, iter_utterances, transcript_hash
     from persian_stt.models import build_model
     from persian_stt.training import TrainConfig, collate_ctc_batch, train_loop
 
-    tok_path = Path(prepare_tokenizer.remote())
+    tok_path = Path(prepare_tokenizer.remote(ARCH_REGISTRY[arch].vocab_size))
     # The tokenizer is committed by the other container. This mount stays stale until reload.
     vol.reload()
     tok = BilingualCTCTokenizer(tok_path)

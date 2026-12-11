@@ -13,7 +13,7 @@ Diagram: ARCHITECTURE.md in this directory.
 """
 
 import shutil
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -275,7 +275,19 @@ class FastConformerCTC(BaseSTT):
         logits, enc_lengths = self.encode_waveforms(
             batch["wav_16k"], batch["wav_lengths"], augment=augment, chunk_frames=chunk_frames
         )
-        # CTC wants (T, B, V). Blank is id 0. zero_infinity drops empty alignments.
+        targets, target_lengths = batch["targets"], batch["target_lengths"]
+        positions = torch.arange(targets.shape[1], device=targets.device)[None, :]
+        valid_targets = positions < target_lengths[:, None]
+        if ((targets <= 0) | (targets >= self.spec.vocab_size))[valid_targets].any():
+            raise ValueError("CTC targets must be nonblank IDs inside the model vocabulary")
+        repeats = ((targets[:, 1:] == targets[:, :-1]) & valid_targets[:, 1:]).sum(1)
+        required = target_lengths + repeats
+        if (required > enc_lengths).any():
+            raise ValueError(
+                f"Impossible CTC alignment: frames={enc_lengths.tolist()}, "
+                f"required (tokens + repeats)={required.tolist()}. Use intact clips or fewer tokens."
+            )
+        # Do not silently turn impossible alignments into zero loss and zero gradients.
         log_probs = logits.float().log_softmax(dim=-1).transpose(0, 1)
         loss = F.ctc_loss(
             log_probs,
@@ -283,9 +295,12 @@ class FastConformerCTC(BaseSTT):
             enc_lengths,
             batch["target_lengths"],
             blank=0,
-            zero_infinity=True,
+            zero_infinity=False,
         )
-        return {"loss": loss, "ctc_loss": loss.detach()}
+        frames = torch.arange(logits.shape[1], device=logits.device)[None, :] < enc_lengths[:, None]
+        blank_fraction = (logits.detach().argmax(-1)[frames] == 0).float().mean()
+        return {"loss": loss, "ctc_loss": loss.detach(), "blank_fraction": blank_fraction,
+                "min_alignment_margin": (enc_lengths - required).min().detach()}
 
     def _ids_to_text(self, token_ids: list[int]) -> str:
         if self.tokenizer is not None:
@@ -333,7 +348,8 @@ class FastConformerCTC(BaseSTT):
         out.mkdir(parents=True, exist_ok=True)
         save_file({k: v.detach().cpu() for k, v in self.state_dict().items()}, out / "model.safetensors")
         (out / "arch_spec.yaml").write_text(yaml.safe_dump(asdict(self.spec)), encoding="utf-8")
-        if self.tokenizer is not None and self.tokenizer.model_path.exists():
+        if (self.tokenizer is not None and self.tokenizer.model_path.exists()
+                and self.tokenizer.model_path.resolve() != (out / "tokenizer.model").resolve()):
             shutil.copy2(self.tokenizer.model_path, out / "tokenizer.model")
         return out
 
@@ -345,7 +361,12 @@ class FastConformerCTC(BaseSTT):
         spec = load_arch_spec(d / "arch_spec.yaml")
         tok_path = d / "tokenizer.model"
         tokenizer = BilingualCTCTokenizer(tok_path) if tok_path.exists() else None
-        model = cls(spec, tokenizer=tokenizer)
+        if spec.bounded_streaming:
+            from persian_stt.models.streaming import StreamingCTC
+
+            model = StreamingCTC(spec, tokenizer=tokenizer)
+        else:
+            model = cls(spec, tokenizer=tokenizer)
         model.load_state_dict(load_file(d / "model.safetensors", device=str(device)))
         return model.to(device)
 
@@ -356,4 +377,11 @@ def build_model(
 ) -> FastConformerCTC:
     if arch_id not in ARCH_REGISTRY:
         raise KeyError(f"Unknown arch_id '{arch_id}'. Available: {list(ARCH_REGISTRY)}")
-    return FastConformerCTC(ARCH_REGISTRY[arch_id], tokenizer=tokenizer)
+    spec = ARCH_REGISTRY[arch_id]
+    if tokenizer is not None:
+        spec = replace(spec, vocab_size=tokenizer.vocab_size)
+    if spec.bounded_streaming:
+        from persian_stt.models.streaming import StreamingCTC
+
+        return StreamingCTC(spec, tokenizer=tokenizer)
+    return FastConformerCTC(spec, tokenizer=tokenizer)

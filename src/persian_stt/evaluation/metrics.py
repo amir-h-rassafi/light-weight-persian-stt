@@ -74,6 +74,8 @@ def measure_streaming_latency_and_rtf(
     wav = wav_16k.detach().float().flatten()
     chunks = [wav[i : i + chunk_samples] for i in range(0, wav.numel(), chunk_samples)]
     chunks = [c for c in chunks if c.numel() > 0]
+    if not chunks:
+        raise ValueError("Latency measurement needs nonempty audio")
     on_cuda = next(model.parameters()).device.type == "cuda"
 
     def _sync() -> None:
@@ -94,7 +96,12 @@ def measure_streaming_latency_and_rtf(
         _sync()
         per_chunk_ms.append(1000.0 * (time.perf_counter() - start))
 
-    total_s = sum(per_chunk_ms) / 1000.0
+    _sync()
+    start = time.perf_counter()
+    model.finish_stream(state)
+    _sync()
+    flush_ms = 1000.0 * (time.perf_counter() - start)
+    total_s = (sum(per_chunk_ms) + flush_ms) / 1000.0
     audio_s = wav.numel() / sample_rate
     ordered = sorted(per_chunk_ms)
     p95_idx = min(len(ordered) - 1, int(0.95 * len(ordered)))
@@ -102,6 +109,11 @@ def measure_streaming_latency_and_rtf(
         "chunk_latency_ms": round(sum(per_chunk_ms) / len(per_chunk_ms), 2),
         "p95_chunk_latency_ms": round(ordered[p95_idx], 2),
         "rtf": round(total_s / max(audio_s, 1e-6), 4),
+        "flush_compute_ms": round(flush_ms, 2),
+        "buffering_ms": model.spec.streaming_chunk_ms + model.spec.right_context_ms,
+        "buffering_plus_p95_compute_ms": round(
+            model.spec.streaming_chunk_ms + model.spec.right_context_ms + ordered[p95_idx], 2
+        ),
     }
 
 

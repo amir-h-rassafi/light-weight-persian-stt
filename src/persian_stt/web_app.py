@@ -96,6 +96,25 @@ def create_app(
             emb = active_embedder(window)
             return tracker.update(emb)
 
+        async def _finish_turn(rms: float) -> None:
+            nonlocal stt_state, last_text, last_decision, turn_has_decision
+            nonlocal voiced_total, since_spk_update, silent_chunks
+            if stt_state is not None:
+                last_text, stt_state = active_stt.finish_stream(stt_state)
+            if not turn_has_decision and voiced_total >= 4000:
+                last_decision = _update_speaker()
+            await websocket.send_json({
+                "type": "final", "speaker_id": last_decision.speaker_id,
+                "is_same_speaker": last_decision.is_same_speaker,
+                "is_new_speaker": last_decision.is_new_speaker,
+                "similarity": last_decision.similarity, "rms": round(rms, 4), "text": last_text,
+            })
+            voiced_chunks.clear()
+            voiced_total = since_spk_update = silent_chunks = 0
+            stt_state = None
+            last_text = ""
+            turn_has_decision = False
+
         try:
             while True:
                 msg = await websocket.receive()
@@ -112,12 +131,19 @@ def create_app(
                         last_text = ""
                         turn_has_decision = False
                         await websocket.send_json({"type": "reset", "status": "ok"})
+                    elif payload.get("action") == "finish":
+                        if voiced_total:
+                            await _finish_turn(0.0)
+                        await websocket.send_json({"type": "stopped"})
                     continue
 
                 raw = msg.get("bytes")
                 if not raw:
                     continue
 
+                if len(raw) % 2 or len(raw) > SAMPLE_RATE * 2:
+                    await websocket.close(code=1003, reason="Expected at most 1 s of mono PCM16")
+                    return
                 pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
                 wav = torch.from_numpy(pcm)
                 if wav.numel() == 0:
@@ -127,6 +153,8 @@ def create_app(
                 if rms >= vad_rms_threshold:
                     silent_chunks = 0
                     voiced_chunks.append(wav)
+                    while len(voiced_chunks) > 1 and sum(c.numel() for c in voiced_chunks[1:]) >= SAMPLE_RATE * 2:
+                        voiced_chunks.pop(0)
                     voiced_total += wav.numel()
                     since_spk_update += wav.numel()
 
@@ -151,26 +179,11 @@ def create_app(
                     )
                 else:
                     if voiced_total > 0:
+                        # Preserve pauses so chunk timing and lookahead remain continuous.
+                        last_text, stt_state = active_stt.stream_step(wav, stt_state)
                         silent_chunks += 1
                         if silent_chunks >= SILENCE_CHUNKS_TO_FINAL:
-                            if not turn_has_decision and voiced_total >= 4000:
-                                last_decision = _update_speaker()
-                            await websocket.send_json(
-                                {
-                                    "type": "final",
-                                    "speaker_id": last_decision.speaker_id,
-                                    "is_same_speaker": last_decision.is_same_speaker,
-                                    "is_new_speaker": last_decision.is_new_speaker,
-                                    "similarity": last_decision.similarity,
-                                    "rms": round(rms, 4),
-                                    "text": last_text,
-                                }
-                            )
-                            voiced_chunks.clear()
-                            voiced_total = since_spk_update = silent_chunks = 0
-                            stt_state = None
-                            last_text = ""
-                            turn_has_decision = False
+                            await _finish_turn(rms)
                             continue
                     await websocket.send_json({"type": "silence", "rms": round(rms, 4)})
         except WebSocketDisconnect:
