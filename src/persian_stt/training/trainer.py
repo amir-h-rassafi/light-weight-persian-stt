@@ -150,6 +150,7 @@ def train_loop(
         for _ in range(cfg.grad_accum_steps):
             raw_batch = next(batch_iter)
             batch = {k: v.to(dev, non_blocking=True) for k, v in raw_batch.items()}
+            # None: attention sees the whole clip. Otherwise 160 ms or 320 ms chunks.
             chunk_frames = (
                 rng.choice([model.stream_chunk_frames, model.stream_chunk_frames * 2])
                 if rng.random() < cfg.dynamic_chunk_prob

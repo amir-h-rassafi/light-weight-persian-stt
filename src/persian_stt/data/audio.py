@@ -66,7 +66,11 @@ def splice_code_switch(
 
 
 class LogMelSpecAugment(torch.nn.Module):
-    """80-bin Log-Mel feature extractor (10 ms hop) with optional SpecAugment."""
+    """80-bin log-mel (25 ms window, 10 ms hop) with per-clip normalization.
+
+    SpecAugment runs only when augment=True: one frequency mask and one time mask.
+    The FastConformer stack starts from this tensor.
+    """
 
     def __init__(
         self,

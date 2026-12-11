@@ -1,4 +1,16 @@
-"""Pure PyTorch Streaming FastConformer-CTC model (8x causal subsampling + RoPE + chunk mask)."""
+"""Streaming FastConformer-CTC. Read top to bottom; that is the forward pass.
+
+    16 kHz wave
+      -> log-mel, 10 ms hop, 80 bins          LogMelSpecAugment
+      -> 3 causal stride-2 convs (8x)         CausalConvSubsampling8x
+      -> N FastConformer blocks               FastConformerBlock
+      -> linear over the 1,024 CTC tokens     ctc_head
+
+One encoder frame is 80 ms. A streaming chunk is 160 ms, which is 2 frames.
+CTC blank is token 0. Shapes are the v1_fastconformer_ctc run (d_model 256,
+12 layers, 4 heads). v1_fastconformer_med uses the same modules at 384 / 16 / 6.
+Diagram: ARCHITECTURE.md in this directory.
+"""
 
 import shutil
 from dataclasses import asdict
@@ -16,8 +28,14 @@ from persian_stt.data.audio import LogMelSpecAugment
 from persian_stt.data.tokenizer import BilingualCTCTokenizer
 
 
+# --- 1. Subsampling: 10 ms mel frames -> 80 ms encoder frames ---------------
+
 class CausalConvSubsampling8x(nn.Module):
-    """3-stage causal stride-2 depthwise-separable Conv2d frontend (8x time reduction)."""
+    """Three stride-2 convolutions. Time is left-padded so each frame sees no future audio.
+
+    Stage 1 is a full conv. Stages 2 and 3 are depthwise then pointwise.
+    80 mel bins / 8 = 10 bins, flattened and projected to d_model.
+    """
 
     def __init__(self, n_mels: int, d_model: int) -> None:
         super().__init__()
@@ -30,13 +48,14 @@ class CausalConvSubsampling8x(nn.Module):
 
     @staticmethod
     def output_lengths(mel_lengths: torch.Tensor) -> torch.Tensor:
+        # Matches kernel 3, stride 2, time pad (2, 0): floor((L + 1) / 2) per stage.
         out = mel_lengths
         for _ in range(3):
             out = ((out + 1) // 2).clamp_min(1)
         return out
 
     def forward(self, mel_bft: torch.Tensor) -> torch.Tensor:
-        # mel_bft: (B, F, T) -> (B, 1, T, F)
+        # (B, F, T) -> (B, 1, T, F). Pad is (freq_left, freq_right, time_left, time_right).
         x = mel_bft.transpose(1, 2).unsqueeze(1)
         x = F.silu(self.conv1(F.pad(x, (1, 1, 2, 0))))
         x = F.silu(self.pw2(self.dw2(F.pad(x, (1, 1, 2, 0)))))
@@ -45,8 +64,10 @@ class CausalConvSubsampling8x(nn.Module):
         return self.out_proj(x.permute(0, 2, 1, 3).reshape(b, t, c * f))
 
 
+# --- 2. Attention: RoPE, then a sigmoid gate on the attention output --------
+
 def _apply_rope(x: torch.Tensor) -> torch.Tensor:
-    """Apply 1D rotary position embeddings to (B, H, T, D)."""
+    """Rotary positions on (B, H, T, D). The first D/2 dims rotate with the second D/2."""
     _, _, t, d = x.shape
     half = d // 2
     pos = torch.arange(t, device=x.device, dtype=torch.float32)
@@ -59,7 +80,11 @@ def _apply_rope(x: torch.Tensor) -> torch.Tensor:
 
 
 class GatedRoPEMHSA(nn.Module):
-    """Multi-head self-attention with RoPE, sigmoid output gate, and SDPA mask support."""
+    """Pre-norm attention. The mask decides whether a frame can see the future.
+
+    Q, K, V, the sigmoid gate, and the output projection are five d_model x d_model matrices.
+    head_dim must be even because RoPE splits it in half.
+    """
 
     def __init__(self, d_model: int, n_heads: int, dropout: float = 0.1) -> None:
         super().__init__()
@@ -86,12 +111,15 @@ class GatedRoPEMHSA(nn.Module):
         drop_p = self.dropout if self.training else 0.0
         attn = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p=drop_p)
         attn = attn.transpose(1, 2).reshape(b, t, d)
+        # Per-dimension gate, applied before the output projection.
         gated = attn * torch.sigmoid(self.gate_proj(h_in))
         return self.out_proj(gated)
 
 
+# --- 3. Local convolution and the two feed-forward halves -------------------
+
 class CausalConvModule(nn.Module):
-    """Conformer convolution module with strictly causal depthwise Conv1d."""
+    """GLU, then a depthwise conv that only looks left. Kernel 9 sees 8 past frames (640 ms)."""
 
     def __init__(self, d_model: int, kernel_size: int = 9, dropout: float = 0.1) -> None:
         super().__init__()
@@ -106,12 +134,14 @@ class CausalConvModule(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         h = F.glu(self.pw1(self.norm(x)), dim=-1)
         h = h.transpose(1, 2)
+        # Left pad only: the kernel's right edge sits on the current frame.
         h = self.dw(F.pad(h, (self.kernel_size - 1, 0)))
         h = F.silu(self.dw_norm(h.transpose(1, 2)))
         return self.drop(self.pw2(h))
 
 
 class MacaronFFN(nn.Module):
+    """Expand by ffn_mult (4), SiLU, project back. The block adds this at half scale."""
     def __init__(self, d_model: int, ffn_mult: int = 4, dropout: float = 0.1) -> None:
         super().__init__()
         self.norm = nn.LayerNorm(d_model)
@@ -124,7 +154,13 @@ class MacaronFFN(nn.Module):
         return self.drop(self.fc2(h))
 
 
+# --- 4. One block, then the mask that limits how far attention looks --------
+
 class FastConformerBlock(nn.Module):
+    """Macaron order: half-FFN, attention, causal conv, half-FFN, LayerNorm.
+
+    The two 0.5 scales make the feed-forward pair count as one full residual.
+    """
     def __init__(
         self, d_model: int, n_heads: int, conv_kernel: int = 9, ffn_mult: int = 4, dropout: float = 0.1
     ) -> None:
@@ -149,7 +185,13 @@ def build_chunk_causal_mask(
     chunk_frames: int | None,
     left_context_frames: int = 32,
 ) -> torch.Tensor:
-    """Build (B, 1, T, T) boolean SDPA mask for chunk-streaming causal self-attention."""
+    """Boolean SDPA mask, shape (B, 1, T, T). True means the query may use that key.
+
+    chunk_frames is None: only padding is hidden, so attention sees the whole clip.
+    chunk_frames is set: a query sees its own chunk and earlier ones, and only
+    left_context_frames back. 32 frames at 80 ms is 2.56 s. Training picks this
+    at random; eval and the microphone path pass 2 (one 160 ms chunk).
+    """
     device = lengths.device
     idx = torch.arange(seq_len, device=device)
     valid_k = idx[None, :] < lengths[:, None]  # (B, T)
@@ -168,8 +210,10 @@ def build_chunk_causal_mask(
     return mask
 
 
+# --- 5. Full network: frontend, stack, CTC head, greedy decode --------------
+
 class FastConformerCTC(BaseSTT):
-    """Streaming FastConformer encoder + CTC head implementing the BaseSTT contract."""
+    """Log-mel frontend, causal subsampling, the block stack, and a CTC linear head."""
 
     def __init__(
         self,
@@ -195,6 +239,7 @@ class FastConformerCTC(BaseSTT):
             ]
         )
         self.ctc_head = nn.Linear(spec.d_model, spec.vocab_size)
+        # 160 ms / 80 ms = 2 encoder frames per live chunk.
         self.stream_chunk_frames = max(1, spec.streaming_chunk_ms // spec.frame_stride_ms)
 
     def encode_features(
@@ -230,6 +275,7 @@ class FastConformerCTC(BaseSTT):
         logits, enc_lengths = self.encode_waveforms(
             batch["wav_16k"], batch["wav_lengths"], augment=augment, chunk_frames=chunk_frames
         )
+        # CTC wants (T, B, V). Blank is id 0. zero_infinity drops empty alignments.
         log_probs = logits.float().log_softmax(dim=-1).transpose(0, 1)
         loss = F.ctc_loss(
             log_probs,
@@ -264,7 +310,11 @@ class FastConformerCTC(BaseSTT):
 
     @torch.inference_mode()
     def stream_step(self, chunk_16k: torch.Tensor, state: Any | None = None) -> tuple[str, Any]:
-        """Accumulate live 16 kHz chunks (capped at 15s) and decode with causal chunk masking."""
+        """Append the new audio (keep the last 15 s) and decode the whole buffer again.
+
+        There is no stored key/value cache. The chunk mask makes the result causal,
+        but every call re-runs subsampling and all blocks.
+        """
         device = next(self.parameters()).device
         chunk = chunk_16k.detach().float().flatten().to(device)
         if state is None:

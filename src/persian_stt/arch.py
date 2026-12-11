@@ -29,12 +29,12 @@ class ArchSpec:
     ffn_mult: int = 4
 
     def estimate_params_m(self) -> float:
-        """Estimate total FastConformer-CTC parameters in millions."""
+        """Design-count of FastConformer-CTC weights, in millions. Biases and norms are omitted."""
         d = self.d_model
         # 8x depthwise-separable conv subsampling + linear projection to d_model
         mel_out_bins = max(1, self.n_mels // self.subsampling_factor)
         subsampling_params = (2 + mel_out_bins) * (d * d) + 27 * d
-        # Conformer block: 2 Macaron FFNs + RelPos MHSA + Depthwise Conv module
+        # Per block: two FFNs (4 * ffn_mult * d^2), gated attention (Q,K,V,gate,out), depthwise conv.
         ffn_params = 4 * self.ffn_mult * (d * d)
         mhsa_params = 5 * (d * d)
         conv_params = 3 * (d * d) + self.conv_kernel * d
@@ -44,7 +44,9 @@ class ArchSpec:
         return round(total / 1e6, 1)
 
 
+# Same modules in fastconformer.py. Only width and depth change.
 ARCH_REGISTRY: dict[str, ArchSpec] = {
+    # 20.0M. This is the model the Modal run trains.
     "v1_fastconformer_ctc": ArchSpec(
         arch_id="v1_fastconformer_ctc",
         version="1.0.0",
@@ -63,6 +65,7 @@ ARCH_REGISTRY: dict[str, ArchSpec] = {
         conv_kernel=9,
         ffn_mult=4,
     ),
+    # 58.9M. Same frontend, kernel, vocab, and 160 ms chunk.
     "v1_fastconformer_med": ArchSpec(
         arch_id="v1_fastconformer_med",
         version="1.1.0",
