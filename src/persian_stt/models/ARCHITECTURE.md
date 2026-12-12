@@ -1,5 +1,7 @@
 # Model architecture
 
+This file is the CTC stack only (`v1_fastconformer_ctc`, `v1_fastconformer_med`). Hybrid shapes, the 64M `amir_hybrid` shape, and the experiment tradeoff table are in [`docs/experiments.md`](../../../docs/experiments.md).
+
 Streaming FastConformer-CTC for Iranian Persian and English code-switching. A 16 kHz waveform becomes one vector every 80 ms, and CTC learns to line those vectors up with the 1,024-token SentencePiece text. There is no separate language-model decoder in the network.
 
 Code: [`fastconformer.py`](fastconformer.py). Shapes and the two registered ids: [`arch.py`](../arch.py). Log-mel frontend: [`audio.py`](../data/audio.py).

@@ -25,6 +25,28 @@ def _paired_non_empty(
     return refs, hyps
 
 
+# Pass line for amir_hybrid. Same 100-clip FLEURS fa-IR test watch as the 7.36% reference.
+FLEURS100_WER_LIMIT = 7.0
+
+
+def fleurs100_gate(wer_norm: float, *, n: int = 100) -> dict[str, float | int | bool | str]:
+    """Pass only when normalized WER on the locked 100-clip FLEURS test is under 7%.
+
+    The clip list is ``iter_utterances('fleurs_fa_ir', split='test', limit=100)``
+    and the text is ``normalize_for_wer``. A score on any other set is not this gate.
+    """
+    wer = round(float(wer_norm), 2)
+    locked = int(n) == 100
+    return {
+        "split": "fleurs_fa_ir test",
+        "n": int(n),
+        "normalizer": "normalize_for_wer",
+        "wer_limit": FLEURS100_WER_LIMIT,
+        "wer_norm": wer,
+        "pass": locked and wer < FLEURS100_WER_LIMIT,
+    }
+
+
 def compute_wer_cer(references: list[str], hypotheses: list[str]) -> dict[str, float]:
     """Return normalized (ZWNJ-agnostic) and strict (ZWNJ-aware) WER/CER in percent."""
     refs_n, hyps_n = _paired_non_empty(references, hypotheses, normalize_for_wer)

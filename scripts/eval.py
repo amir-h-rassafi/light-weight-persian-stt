@@ -13,6 +13,7 @@ from persian_stt.evaluation import (
     compute_code_switch_metrics,
     compute_wer_cer,
     evaluate_speaker_switch_accuracy,
+    fleurs100_gate,
     measure_streaming_latency_and_rtf,
 )
 from persian_stt.hardware import detect_hardware
@@ -24,11 +25,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _decode_batch(model: FastConformerCTC, clips: list[torch.Tensor], device: str) -> list[str]:
+    from persian_stt.models.rizeh_hybrid import RizehHybridFastConformer
+
     hyps: list[str] = []
+    hybrid = isinstance(model, RizehHybridFastConformer)
     for wav in clips:
         w = wav.unsqueeze(0).to(device)
         length = torch.tensor([wav.numel()], device=device)
-        hyps.append(model.decode_greedy(w, length, chunk_frames=model.stream_chunk_frames)[0])
+        if hybrid:
+            hyps.append(model.decode_greedy(w, length, att_context_size=[70, 1])[0])
+        else:
+            hyps.append(model.decode_greedy(w, length, chunk_frames=model.stream_chunk_frames)[0])
     return hyps
 
 
@@ -63,6 +70,7 @@ def main() -> None:
     cs_hyps = _decode_batch(model, cs_wavs, device)
 
     fa_scores = compute_wer_cer(fa_refs, fa_hyps)
+    fleurs_gate = fleurs100_gate(fa_scores["wer_norm"], n=len(fa)) if args.fa_limit == 100 else None
     noisy_scores = compute_wer_cer(fa_refs, noisy_hyps)
     cs_scores = compute_code_switch_metrics(cs_refs, cs_hyps)
     latency = measure_streaming_latency_and_rtf(model, (fa_wavs or cs_wavs)[0])
@@ -76,6 +84,7 @@ def main() -> None:
         "n_fa": len(fa),
         "n_cs": len(cs),
         "fa_ir": fa_scores,
+        "fleurs100_gate": fleurs_gate,
         f"fa_ir_snr_{args.snr_db:g}db": noisy_scores,
         "fa_en_code_switch": cs_scores,
         "latency": latency,
@@ -86,6 +95,11 @@ def main() -> None:
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"fa-IR   WER/CER (norm): {fa_scores['wer_norm']}% / {fa_scores['cer_norm']}%  (n={len(fa)})")
+    if fleurs_gate is not None:
+        print(
+            f"FLEURS-100 gate: wer={fleurs_gate['wer_norm']}% limit<{fleurs_gate['wer_limit']}% "
+            f"pass={fleurs_gate['pass']}"
+        )
     print(f"fa-IR   WER (strict ZWNJ): {fa_scores['wer_strict_zwnj']}%")
     print(f"fa-IR @{args.snr_db:g}dB WER: {noisy_scores['wer_norm']}%")
     print(f"fa+en   CS-WER: {cs_scores['cs_wer']}% | EN-term recall: {cs_scores['en_term_recall']}%")

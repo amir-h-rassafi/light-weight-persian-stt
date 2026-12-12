@@ -358,10 +358,11 @@ class FastConformerCTC(BaseSTT):
     ) -> "FastConformerCTC":
         d = Path(model_dir)
         spec = load_arch_spec(d / "arch_spec.yaml")
-        if spec.arch_id == "v3_rizeh_hybrid":
-            from persian_stt.models.rizeh_hybrid import RizehHybridFastConformer
+        if spec.arch_id in ("v3_rizeh_hybrid", "v4_koochik_hybrid", "amir_hybrid"):
+            from persian_stt.models.rizeh_hybrid import AmirHybrid, RizehHybridFastConformer
 
-            return RizehHybridFastConformer.from_pretrained(d, device=device)  # type: ignore[return-value]
+            hybrid_cls = AmirHybrid if spec.arch_id == "amir_hybrid" else RizehHybridFastConformer
+            return hybrid_cls.from_pretrained(d, device=device)  # type: ignore[return-value]
         tok_path = d / "tokenizer.model"
         tokenizer = BilingualCTCTokenizer(tok_path) if tok_path.exists() else None
         if spec.bounded_streaming:
@@ -383,10 +384,11 @@ def build_model(
     spec = ARCH_REGISTRY[arch_id]
     if tokenizer is not None:
         spec = replace(spec, vocab_size=tokenizer.vocab_size)
-    if spec.arch_id == "v3_rizeh_hybrid":
-        from persian_stt.models.rizeh_hybrid import RizehHybridFastConformer
+    if spec.arch_id in ("v3_rizeh_hybrid", "v4_koochik_hybrid", "amir_hybrid"):
+        from persian_stt.models.rizeh_hybrid import AmirHybrid, RizehHybridFastConformer
 
-        return RizehHybridFastConformer(spec=spec, tokenizer=tokenizer)  # type: ignore[return-value]
+        hybrid_cls = AmirHybrid if spec.arch_id == "amir_hybrid" else RizehHybridFastConformer
+        return hybrid_cls(spec=spec, tokenizer=tokenizer)  # type: ignore[return-value]
     if spec.bounded_streaming:
         from persian_stt.models.streaming import StreamingCTC
 

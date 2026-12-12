@@ -1,0 +1,43 @@
+{
+  "repo": "fsicoli/common_voice_17_0",
+  "split": "official train, official dev sample",
+  "train_clips": 27617,
+  "train_hours": 29.22,
+  "dev_clips": 200,
+  "params_m": 31.63,
+  "before_wer": 25.51,
+  "before_cer": 5.45,
+  "best_wer": 19.71,
+  "history": [
+    {
+      "epoch": 0,
+      "wer_norm": 25.51,
+      "cer_norm": 5.45
+    },
+    {
+      "epoch": 1,
+      "steps": 1722,
+      "loss": 6.2829,
+      "wer_norm": 20.48,
+      "cer_norm": 4.87
+    },
+    {
+      "epoch": 2,
+      "steps": 1722,
+      "loss": 4.9309,
+      "wer_norm": 20.05,
+      "cer_norm": 4.87
+    },
+    {
+      "epoch": 3,
+      "steps": 1722,
+      "loss": 4.5251,
+      "wer_norm": 19.71,
+      "cer_norm": 4.78
+    }
+  ],
+  "gpu_seconds": 697.7,
+  "stop_reason": "completed",
+  "gpu_soft_cap_usd": 6.0,
+  "estimated_cost_usd": 0.51
+}

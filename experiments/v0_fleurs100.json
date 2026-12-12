@@ -1,0 +1,14 @@
+{
+  "checkpoint": "checkpoints/v0-posttrain",
+  "arch_id": "v3_rizeh_hybrid",
+  "params_m": 31.63,
+  "split": "fleurs_fa_ir test",
+  "limit": 100,
+  "att_context_size": [70, 1],
+  "normalizer": "normalize_for_wer",
+  "wer_norm": 22.40,
+  "cer_norm": 6.79,
+  "n": 100,
+  "empty": 0,
+  "source": "Same 100-clip FLEURS fa_ir test watch, scored 2026-12-12"
+}

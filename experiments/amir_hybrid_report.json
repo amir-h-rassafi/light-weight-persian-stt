@@ -1,0 +1,86 @@
+{
+  "arch_id": "amir_hybrid",
+  "labels": "human fleurs_fa_ir train + common voice 17 fa train",
+  "model_teacher": null,
+  "reference_wer_on_gate": 7.36,
+  "dev": "fleurs_fa_ir test limit 100",
+  "fleurs100_gate": {
+    "split": "fleurs_fa_ir test",
+    "n": 100,
+    "normalizer": "normalize_for_wer",
+    "wer_limit": 7.0,
+    "wer_norm": 12.5,
+    "pass": false
+  },
+  "dev_clips": 100,
+  "fleurs_train_clips": 3013,
+  "cv_train_clips": 27619,
+  "cv_train_hours": 29.22,
+  "params_m": 63.74,
+  "best_wer": 12.5,
+  "saved": true,
+  "history": [
+    {
+      "epoch": 0,
+      "role": "expanded_init",
+      "wer_norm": 23.62,
+      "cer_norm": 7.36,
+      "empty": 0
+    },
+    {
+      "epoch": 1,
+      "steps": 4560,
+      "loss": 7.5661,
+      "wer_norm": 15.47,
+      "cer_norm": 5.25,
+      "empty": 0
+    },
+    {
+      "epoch": 2,
+      "steps": 4560,
+      "loss": 5.8615,
+      "wer_norm": 14.44,
+      "cer_norm": 5.01,
+      "empty": 0
+    },
+    {
+      "epoch": 3,
+      "steps": 4560,
+      "loss": 5.204,
+      "wer_norm": 14.17,
+      "cer_norm": 4.66,
+      "empty": 0
+    },
+    {
+      "epoch": 4,
+      "steps": 4560,
+      "loss": 4.7335,
+      "wer_norm": 13.02,
+      "cer_norm": 4.53,
+      "empty": 0
+    },
+    {
+      "epoch": 5,
+      "steps": 4560,
+      "loss": 4.3452,
+      "wer_norm": 12.74,
+      "cer_norm": 4.35,
+      "empty": 0
+    },
+    {
+      "epoch": 6,
+      "steps": 4560,
+      "loss": 4.0292,
+      "wer_norm": 12.5,
+      "cer_norm": 4.24,
+      "empty": 0
+    }
+  ],
+  "gpu_seconds": 4446.3,
+  "stop_reason": "completed",
+  "gpu_soft_cap_usd": 8.0,
+  "lr": 1e-05,
+  "init": "expanded 256-d hybrid, new channels zero",
+  "distill_weight": 0.0,
+  "estimated_cost_usd": 3.24
+}
