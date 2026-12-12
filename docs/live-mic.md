@@ -20,7 +20,7 @@ flowchart LR
 - **GitHub Pages, Cloudflare Pages & HF Spaces split:** Static UI is mirrored at `docs/demo/index.html` and connects via `?backend=` or the `⚙ Backend` toggle to any local server, Cloudflare Tunnel, or Docker Space ([GitHub Pages + HF guide](deploy-github-hf.md), [Cloudflare Pages + Tunnel guide](deploy-cloudflare.md)).
 
 ## Decoupled DSP Front-End & Anti-Click VAD (`src/persian_stt/dsp.py`, `speaker.py`)
-- **Bandpass + Wiener separation:** All stages share an `85 Hz` 4th-order Butterworth HPF and `6.4 kHz` 2nd-order LPF (`hpf`). **STT** and **Speaker** default to `hpf` to preserve voice formants and timbre; **Silero VAD** and live visualizations use `full` (Wiener + AGC). Note that wideband/in-band music overlapping `85 Hz–6.4 kHz` cannot be separated by fixed IIR + stationary Wiener filtering alone and requires a lightweight neural denoiser in a future iteration.
+- **Bandpass + Wiener separation:** All stages share an `85 Hz` 4th-order Butterworth HPF and `6.4 kHz` 2nd-order LPF (`hpf`). **STT** and **Speaker** default to `hpf` to preserve voice formants and timbre; **Silero VAD** and live visualizations use `full` (Wiener + AGC).
 - **Anti-click VAD:** `SileroVoiceActivity` enforces `min_onset_frames=2` (~`64 ms`) and `min_speech_band_ratio=0.35` (`250 Hz–3.8 kHz` vs full-band energy) to drop short keyboard clicks and high-frequency tones.
 
 ### Front-End A/B WER (`rizeh_v1_6_zipformer`, `experiments/frontend_ab.json`)
@@ -43,7 +43,3 @@ flowchart LR
 uv run python scripts/run_web.py --port 8000 --pace fast_160ms
 # Open http://127.0.0.1:8000
 ```
-
-## Future Roadmap: Shared Sessions & P2P Speaker Correction
-- **Room sync via WebRTC DataChannel:** Share transcripts, speaker cluster IDs, and human rename events across browsers joined to the same room code without routing raw PCM mic audio through peers.
-- **P2P speaker feedback loop:** Allow any participant clicking *Merge / Fix Speaker* on a misattributed turn to broadcast a signed turn correction (`turn_id`, target cluster centroid update) so all connected clients converge on corrected multi-speaker labels in real time.

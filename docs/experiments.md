@@ -9,7 +9,6 @@ Shapes are the tensors in code: [`src/persian_stt/arch.py`](../src/persian_stt/a
 | Model | Shape | Params | Data | Failure | WER |
 | :--- | :--- | ---: | :--- | :--- | :--- |
 | `v1_fastconformer_ctc` | 12 × 256, CTC, blank 0 | 20.0M | From-scratch mix | Blank plateau. Greedy text is empty. | 100% on 100 FLEURS lines |
-| `v1_fastconformer_med` | 16 × 384, CTC, blank 0 | 58.9M | Not scored | No held-out run in the ledger | — |
 | `v2_streaming_ctc` | 16 × 352, CTC, blank 0 | 49.5M | 128 FLEURS train clips | Blank collapse. 24 of 24 transcripts empty. | 100% WER and CER on 24 FLEURS validation clips |
 | `v3_rizeh_hybrid` code-switch | 16 × 256, RNN-T + CTC, LSTM 640 | 31.63M | Mixed Persian plus a Perle code-switch slice | Did not beat its own start. English-term recall 0. | 15.49% vs 15.32% before, n=63. Code-switch 33.73%, n=24 |
 | `v0` post-training | Same 16 × 256 hybrid | 31.63M | Common Voice 17 Persian, 35.30 h | Not empty. Gains flattened. Still above 7%. | 19.45% / 4.67% CER on 200 CV17 dev clips. 22.40% / 6.79% CER on 100 FLEURS test clips |
@@ -73,27 +72,6 @@ Loss fell from about 25 to about 6 and stayed near 5.8 through step 2350. That i
 ### Data
 
 From-scratch training on the mixed loader (`yodalingua_fa`, `perle_fa_en_cs`, `fleurs_fa_ir`). Peak learning rate `1e-3`.
-
-</details>
-
-<details>
-<summary><code>v1_fastconformer_med</code> — failure: not scored — WER —</summary>
-
-### Failure
-
-The ledger still marks this run as next. There is no held-out WER to put next to the 20M collapse. The shape is drawn so the width change is not confused with a result.
-
-### WER
-
-No scored checkpoint.
-
-### Architecture
-
-Same CTC stack as `v1_fastconformer_ctc`, at 16 layers, `d_model` 384, 6 heads of 64, FFN 1536. Design count 58.9M. Config: [`configs/v1_fastconformer_med.yaml`](../configs/v1_fastconformer_med.yaml).
-
-### Data
-
-None recorded for a finished run.
 
 </details>
 

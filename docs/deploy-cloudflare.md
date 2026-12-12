@@ -41,6 +41,3 @@ Open:
 https://<your-project>.pages.dev/?backend=https://stt.yourdomain.com
 ```
 Or click **⚙ Backend** in the Studio top bar, paste the HTTPS backend URL, and click **Connect**.
-
-## 3. Future Fit for P2P Mode
-When we add multi-browser P2P sessions, **Cloudflare Workers + Durable Objects** are an ideal host for the lightweight WebRTC signaling room (`/ws/signal/{room}`) while audio/captions stay peer-to-peer over `RTCDataChannel`.

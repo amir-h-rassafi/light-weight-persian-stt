@@ -1,4 +1,4 @@
-"""Bounded chunk CTC encoder. Architecture and latency contract: docs/streaming-v2.md."""
+"""Bounded chunk CTC encoder. Architecture and results: docs/experiments.md."""
 
 import math
 from typing import Any
