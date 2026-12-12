@@ -17,7 +17,7 @@ flowchart LR
   1. **Live Pipeline Architecture:** Interactive SVG diagram updating live when switching STT model, speaker model, DSP front-end, or speaking pace (`fast_160ms` `[70,1]`, `slow_240ms` `[70,2]`, `accurate_560ms` `[70,6]`).
   2. **Spectrum Analyzer (`0–8 kHz`):** Overlay of raw mic FFT, cleaned pre-AGC spectrum, estimated noise floor, and active filter attenuation `|H(f)|`.
   3. **2D Signal & Filter Waterfalls (`50 fps`, `20 ms` pre-AGC frames):** Apples-to-apples EMA-smoothed Raw Mic Input vs. Cleaned Output (pre-AGC so noise cuts are clearly visible) plus a dark-background `0 → 36 dB` filter-cut heatmap (`#060910 → #1d4ed8 → #06b6d4 → #f59e0b → #f43f5e`).
-- **GitHub Pages + HF Spaces split:** Static UI is mirrored at `docs/demo/index.html` and connects via `?backend=` or the `⚙ Backend` toggle to any local server or Docker Space ([deploy guide](deploy-github-hf.md)).
+- **GitHub Pages, Cloudflare Pages & HF Spaces split:** Static UI is mirrored at `docs/demo/index.html` and connects via `?backend=` or the `⚙ Backend` toggle to any local server, Cloudflare Tunnel, or Docker Space ([GitHub Pages + HF guide](deploy-github-hf.md), [Cloudflare Pages + Tunnel guide](deploy-cloudflare.md)).
 
 ## Decoupled DSP Front-End & Anti-Click VAD (`src/persian_stt/dsp.py`, `speaker.py`)
 - **Bandpass + Wiener separation:** All stages share an `85 Hz` 4th-order Butterworth HPF and `6.4 kHz` 2nd-order LPF (`hpf`). **STT** and **Speaker** default to `hpf` to preserve voice formants and timbre; **Silero VAD** and live visualizations use `full` (Wiener + AGC). Note that wideband/in-band music overlapping `85 Hz–6.4 kHz` cannot be separated by fixed IIR + stationary Wiener filtering alone and requires a lightweight neural denoiser in a future iteration.

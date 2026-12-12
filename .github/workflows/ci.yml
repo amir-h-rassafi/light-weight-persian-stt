@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - fix/streaming-learning
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js for UI script check
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install system audio libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsndfile1
+
+      - name: Install CPU dependencies
+        run: |
+          uv venv --python 3.12
+          uv pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.4.0" "torchaudio>=2.4.0"
+          uv pip install -e ".[data,eval,demo,dev]"
+
+      - name: Ruff lint
+        run: .venv/bin/ruff check .
+
+      - name: Verify README metrics table sync
+        run: .venv/bin/python scripts/sync_readme_metrics.py --check
+
+      - name: Verify Studio UI sync and JS syntax
+        run: |
+          cmp -s src/persian_stt/static/index.html docs/demo/index.html
+          .venv/bin/python -c '
+          import re, subprocess, tempfile
+          from pathlib import Path
+          html = Path("src/persian_stt/static/index.html").read_text(encoding="utf-8")
+          js = re.search(r"<script>(.*)</script>", html, re.S).group(1)
+          f = tempfile.NamedTemporaryFile("w", suffix=".js", delete=False)
+          f.write(js)
+          f.close()
+          subprocess.run(["node", "--check", f.name], check=True)
+          '
+
+      - name: Run unit test suite
+        run: .venv/bin/pytest -v
