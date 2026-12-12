@@ -405,7 +405,14 @@
       const saved = localStorage.getItem("persian_stt_backend");
       const raw = (backendUrlInput.value || qs || saved || "").trim().replace(/\/+$/, "");
       if (raw) return raw;
-      if (location.hostname.endsWith("github.io")) return "";
+      if (location.hostname === "stt.rassafi.com") return "https://api-stt.rassafi.com";
+      if (
+        location.hostname.endsWith("github.io")
+        || location.hostname.endsWith("pages.dev")
+        || location.hostname.endsWith("workers.dev")
+      ) {
+        return "";
+      }
       return location.origin;
     }
 
@@ -859,19 +866,25 @@
       }
       try {
         const res = await fetch(`${base}/health`);
-        if (res.ok) {
-          backendOnline = true;
-          connBadge.textContent = "Ready";
-          connBadge.className = "pill ok";
-          applySnapshot(await res.json());
-          return;
+        const ct = res.headers.get("content-type") || "";
+        if (res.ok && ct.includes("application/json")) {
+          const d = await res.json();
+          if (d && d.status === "ok") {
+            backendOnline = true;
+            connBadge.textContent = "Ready";
+            connBadge.className = "pill ok";
+            applySnapshot(d);
+            return;
+          }
         }
       } catch (_err) {
         // Fall back cleanly to offline interactive diagram mode
       }
       backendOnline = false;
+      const isLocalHost = ["127.0.0.1", "localhost"].includes(location.hostname);
+      if (!isLocalHost) backendBox.classList.remove("hidden");
       populateDropdowns();
-      connBadge.textContent = "Backend unreachable";
+      connBadge.textContent = isLocalHost ? "Backend unreachable" : "Preview — set backend";
       connBadge.className = "pill warn";
       renderArchitectureSvg();
     }

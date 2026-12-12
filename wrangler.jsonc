@@ -1,0 +1,13 @@
+{
+  "name": "persian-stt-studio",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "./docs/demo"
+  },
+  "routes": [
+    {
+      "pattern": "stt.rassafi.com",
+      "custom_domain": true
+    }
+  ]
+}
