@@ -33,6 +33,7 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_num_threads(4)
 
+    default_v0 = ROOT / "checkpoints" / "v0-posttrain"
     default_v3 = ROOT / "checkpoints" / "v3_rizeh_hybrid_fa_en" / "latest"
     default_zip = ROOT / "checkpoints" / "rizeh-v1.6"
     default_spk = ROOT / "checkpoints" / "speaker" / "campplus.onnx"
@@ -44,13 +45,16 @@ def main() -> None:
         stt_model = FastConformerCTC.from_pretrained(args.checkpoint, device=hw.device)
         stt_model.eval()
         print(f"Loaded checkpoint from {args.checkpoint} on {hw.device}", flush=True)
-    elif not args.zipformer and (default_v3 / "model.safetensors").exists():
+    elif not args.zipformer and (
+        (default_v0 / "model.safetensors").exists() or (default_v3 / "model.safetensors").exists()
+    ):
         from persian_stt.models.rizeh_hybrid import RizehHybridFastConformer
 
         hw = detect_hardware()
-        stt_model = RizehHybridFastConformer.from_pretrained(default_v3, device=hw.device)
+        hybrid_dir = default_v0 if (default_v0 / "model.safetensors").exists() else default_v3
+        stt_model = RizehHybridFastConformer.from_pretrained(hybrid_dir, device=hw.device)
         stt_model.eval()
-        print(f"Loaded v3 Rizeh Hybrid Apache-2.0 from {default_v3} on {hw.device}", flush=True)
+        print(f"Loaded v3_rizeh_hybrid from {hybrid_dir} on {hw.device}", flush=True)
     elif args.zipformer or default_zip.exists():
         from persian_stt.models.zipformer import ZipformerStream
 

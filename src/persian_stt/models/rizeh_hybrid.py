@@ -1,7 +1,7 @@
-"""Pure-PyTorch cache-aware streaming FastConformer-Hybrid (RNN-T + CTC) for Rizeh 0.9 adaptation.
+"""Cache-aware streaming FastConformer-Hybrid (RNN-T + CTC).
 
-Exact module & parameter hierarchy parity with `Reza2kn/Shenava-Rizeh-0.9` (Apache-2.0)
-so `.nemo` checkpoint weights load cleanly via `load_state_dict(..., strict=True)`.
+Architecture id `v3_rizeh_hybrid`. License Apache-2.0.
+`from_pretrained` loads `model.safetensors`, `arch_spec.yaml`, and `tokenizer.model`.
 """
 
 import math
@@ -447,7 +447,7 @@ class NeMoCTCDecoder(nn.Module):
 
 
 class RizehHybridFastConformer(BaseSTT):
-    """32.8M Cache-Aware FastConformer-Hybrid (RNN-T + CTC) with exact NeMo Rizeh 0.9 parity."""
+    """Cache-aware FastConformer-Hybrid (RNN-T + CTC), architecture v3_rizeh_hybrid."""
 
     def __init__(
         self,
@@ -784,7 +784,7 @@ class RizehHybridFastConformer(BaseSTT):
         extract_dir: str | Path | None = None,
         device: str | torch.device = "cpu",
     ) -> "RizehHybridFastConformer":
-        """Extract `shenava-rizeh-0.9.nemo` and load weights strictly into PyTorch."""
+        """Extract a packed `.nemo` archive and load weights strictly into this architecture."""
         nemo_p = Path(nemo_path)
         target_dir = Path(extract_dir) if extract_dir else nemo_p.parent / f"{nemo_p.stem}_extracted"
         target_dir.mkdir(parents=True, exist_ok=True)
