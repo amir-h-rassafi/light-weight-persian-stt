@@ -58,3 +58,19 @@ def test_enhancer_suppresses_stationary_noise_between_speech() -> None:
             speech_rms.append(res.clean_rms)
 
     assert sum(speech_rms) / len(speech_rms) > 4.0 * (sum(quiet_rms) / len(quiet_rms))
+
+
+def test_enhancer_emits_64_band_2d_signal_and_filter_viz() -> None:
+    sr = 16000
+    t = torch.arange(5120, dtype=torch.float32) / sr
+    # 50 Hz hum (in <125 Hz stopband) + 1.5 kHz tone (passband)
+    chunk = 0.15 * torch.sin(2.0 * torch.pi * 50.0 * t) + 0.2 * torch.sin(2.0 * torch.pi * 1500.0 * t)
+    enh = StreamingSpeechEnhancer(sample_rate=sr)
+    res = enh.process_chunk(chunk, include_viz=True)
+    assert res.viz is not None
+    for key in ("raw_spec_db", "filter_gain_db", "biquad_db", "clean_spec_db", "noise_db", "raw_wave", "clean_wave"):
+        assert len(res.viz[key]) == 64
+    # Lowest frequency band (<125 Hz) is strongly attenuated relative to passband (1–3 kHz)
+    passband_gain = max(res.viz["filter_gain_db"][8:24])
+    assert res.viz["filter_gain_db"][0] < passband_gain - 10.0
+    assert res.viz["biquad_db"][0] < -12.0

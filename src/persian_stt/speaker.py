@@ -176,6 +176,8 @@ class OnlineSpeakerTracker:
         stickiness_bonus: float = 0.04,
         max_speakers: int = 20,
         confirm_chunks: int = 1,
+        new_speaker_confirm_chunks: int | None = None,
+        enforce_confirm_on_turn_start: bool = False,
     ) -> None:
         self.threshold = threshold
         self.new_speaker_margin = new_speaker_margin
@@ -183,7 +185,12 @@ class OnlineSpeakerTracker:
         self.stickiness_bonus = stickiness_bonus
         self.max_speakers = max_speakers
         self.confirm_chunks = max(1, confirm_chunks)
+        self.new_speaker_confirm_chunks = max(
+            1, new_speaker_confirm_chunks if new_speaker_confirm_chunks is not None else self.confirm_chunks
+        )
+        self.enforce_confirm_on_turn_start = enforce_confirm_on_turn_start
         self._anchors: list[torch.Tensor] = []
+        self._anchor_counts: list[int] = []
         self._centroids: list[torch.Tensor] = []
         self._active_idx: int | None = None
         self._cand_switch_idx: int | None = None
@@ -196,11 +203,20 @@ class OnlineSpeakerTracker:
 
     def reset(self) -> None:
         self._anchors.clear()
+        self._anchor_counts.clear()
         self._centroids.clear()
         self._active_idx = None
         self._cand_switch_idx = None
         self._cand_switch_count = 0
         self._cand_new.clear()
+
+    def _update_matched_voice(self, idx: int, emb: torch.Tensor, sim: float) -> None:
+        if self._anchor_counts[idx] < 3:
+            self._anchors[idx] = F.normalize(0.65 * self._anchors[idx] + 0.35 * emb, p=2, dim=0)
+            self._anchor_counts[idx] += 1
+        if sim >= self.threshold + 0.04:
+            upd = self.ema_alpha * self._centroids[idx] + (1.0 - self.ema_alpha) * emb
+            self._centroids[idx] = F.normalize(upd, p=2, dim=0)
 
     def _hold_active(self, sim: float) -> SpeakerDecision:
         assert self._active_idx is not None
@@ -216,6 +232,7 @@ class OnlineSpeakerTracker:
 
         if not self._centroids:
             self._anchors.append(emb)
+            self._anchor_counts.append(1)
             self._centroids.append(emb)
             self._active_idx = 0
             return SpeakerDecision("Speaker 1", is_same_speaker=True, is_new_speaker=True, similarity=1.0)
@@ -237,12 +254,11 @@ class OnlineSpeakerTracker:
             if best_idx == self._active_idx:
                 self._cand_switch_idx = None
                 self._cand_switch_count = 0
-                if best_sim >= self.threshold + 0.04:
-                    upd = self.ema_alpha * self._centroids[best_idx] + (1.0 - self.ema_alpha) * emb
-                    self._centroids[best_idx] = F.normalize(upd, p=2, dim=0)
+                self._update_matched_voice(best_idx, emb, best_sim)
                 return SpeakerDecision(f"Speaker {best_idx + 1}", True, False, round(best_sim, 4))
 
-            if self.confirm_chunks <= 1 or is_turn_start:
+            bypass = is_turn_start and not self.enforce_confirm_on_turn_start
+            if self.confirm_chunks <= 1 or bypass:
                 confirmed = True
             elif self._cand_switch_idx == best_idx:
                 self._cand_switch_count += 1
@@ -259,9 +275,7 @@ class OnlineSpeakerTracker:
             self._cand_switch_idx = None
             self._cand_switch_count = 0
             self._active_idx = best_idx
-            if best_sim >= self.threshold + 0.04:
-                upd = self.ema_alpha * self._centroids[best_idx] + (1.0 - self.ema_alpha) * emb
-                self._centroids[best_idx] = F.normalize(upd, p=2, dim=0)
+            self._update_matched_voice(best_idx, emb, best_sim)
             return SpeakerDecision(f"Speaker {best_idx + 1}", False, False, round(best_sim, 4))
 
         # 2. Gray zone: keep best match without corrupting centroid or spawning duplicate speakers
@@ -279,12 +293,15 @@ class OnlineSpeakerTracker:
         if len(self._centroids) >= self.max_speakers:
             return SpeakerDecision("Speaker unknown", False, False, round(best_sim, 4))
 
-        if self.confirm_chunks > 1 and not is_turn_start:
+        need_new_confirm = self.new_speaker_confirm_chunks > 1 and (
+            self.enforce_confirm_on_turn_start or not is_turn_start
+        )
+        if need_new_confirm:
             if self._cand_new and float(torch.dot(self._cand_new[-1], emb)) >= self.threshold:
                 self._cand_new.append(emb)
             else:
                 self._cand_new = [emb]
-            if len(self._cand_new) < self.confirm_chunks:
+            if len(self._cand_new) < self.new_speaker_confirm_chunks:
                 active_sim = raw_sims[self._active_idx] if self._active_idx is not None else best_sim
                 return self._hold_active(active_sim)
             new_emb = F.normalize(torch.stack(self._cand_new).mean(dim=0), p=2, dim=0)
@@ -293,6 +310,7 @@ class OnlineSpeakerTracker:
             new_emb = emb
 
         self._anchors.append(new_emb)
+        self._anchor_counts.append(1)
         self._centroids.append(new_emb)
         new_idx = len(self._centroids) - 1
         self._active_idx = new_idx

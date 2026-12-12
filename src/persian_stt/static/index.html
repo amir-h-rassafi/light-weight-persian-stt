@@ -6,10 +6,10 @@
   <title>Lightweight Persian STT — Live Prototype</title>
   <style>
     :root { color-scheme: dark; --bg: #0f1117; --card: #181b24; --border: #2a3040; --text: #eef1f7; --muted: #9aa3b2; --accent: #3b82f6; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 860px; margin: 24px auto; padding: 0 16px; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 980px; margin: 20px auto; padding: 0 16px; }
     h1 { font-size: 1.35rem; margin: 0 0 6px; }
-    .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 16px; }
-    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 14px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
     button { border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; }
     #startBtn { background: #16a34a; color: #fff; }
     #stopBtn { background: #dc2626; color: #fff; }
@@ -18,7 +18,16 @@
     .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 999px; background: #1e293b; border: 1px solid var(--border); }
     .meter-wrap { width: 100px; height: 10px; background: #0b0d12; border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
     #meter { height: 100%; width: 0%; background: #22c55e; transition: width 80ms linear; }
-    #transcript { display: flex; flex-direction: column; gap: 10px; min-height: 260px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    details.dsp-lab { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+    details.dsp-lab summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--text); user-select: none; }
+    .viz-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+    @media (max-width: 720px) { .viz-grid { grid-template-columns: 1fr; } }
+    .viz-card { background: #0b0e14; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+    .viz-title { font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 5px; }
+    canvas.viz { width: 100%; height: 128px; display: block; border-radius: 4px; background: #05070b; image-rendering: pixelated; }
+    .legend { font-size: 0.72rem; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+    #transcript { display: flex; flex-direction: column; gap: 10px; min-height: 240px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
     .turn { padding: 10px 12px; border-radius: 8px; background: #11141c; border-right: 4px solid var(--accent); }
     .turn-head { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
     .turn-text { font-size: 1.05rem; line-height: 1.6; direction: rtl; text-align: right; }
@@ -26,7 +35,7 @@
 </head>
 <body>
   <h1>Lightweight Persian STT (<code>fa-IR + en</code>) — Live Denoised Stream</h1>
-  <p class="sub">160 ms chunks → DSP denoiser → VAD → parallel Streaming STT + per-chunk 20-speaker feature tracker.</p>
+  <p class="sub">320 ms anti-aliased chunks → 85 Hz–7.6 kHz IIR + Wiener DSP → Silero VAD → parallel Streaming STT + 2.88 s CAM++ speaker tracker.</p>
 
   <div class="bar">
     <button id="startBtn">Start Microphone</button>
@@ -39,11 +48,41 @@
     <span id="dspBadge" class="badge">DSP: —</span>
   </div>
 
+  <details class="dsp-lab" open>
+    <summary>Live 2D Signal &amp; Active DSP Filter Lab (0–8 kHz)</summary>
+    <div class="viz-grid">
+      <div class="viz-card">
+        <div class="viz-title"><span>1. 2D Input Signal X(t, f) [-85..0 dB]</span><span>Raw Mic</span></div>
+        <canvas id="raw2d" class="viz" width="160" height="64"></canvas>
+      </div>
+      <div class="viz-card">
+        <div class="viz-title"><span>2. 2D Active Filter Mask H(t, f) [-36..0 dB]</span><span>IIR × Wiener</span></div>
+        <canvas id="filt2d" class="viz" width="160" height="64"></canvas>
+      </div>
+      <div class="viz-card">
+        <div class="viz-title"><span>3. 2D Filtered Clean Output Y(t, f)</span><span>To STT + CAM++</span></div>
+        <canvas id="clean2d" class="viz" width="160" height="64"></canvas>
+      </div>
+      <div class="viz-card">
+        <div class="viz-title">
+          <span>4. 1D Bode Transfer &amp; Waveform Scope</span>
+          <span class="legend">
+            <span><i class="dot" style="background:#94a3b8"></i>Raw</span>
+            <span><i class="dot" style="background:#f59e0b"></i>Noise PSD</span>
+            <span><i class="dot" style="background:#22d3ee"></i>Filter Gain</span>
+            <span><i class="dot" style="background:#22c55e"></i>Clean Wave</span>
+          </span>
+        </div>
+        <canvas id="scope1d" class="viz" width="320" height="128" style="image-rendering:auto;"></canvas>
+      </div>
+    </div>
+  </details>
+
   <div id="transcript"><div class="sub">Press <b>Start Microphone</b> and speak in Persian or mixed Persian/English.</div></div>
 
   <script>
     const TARGET_SR = 16000;
-    const CHUNK_SAMPLES = 2560; // 160 ms @ 16 kHz
+    const CHUNK_SAMPLES = 5120; // 320 ms @ 16 kHz
     const COLORS = ["#3b82f6", "#22c55e", "#f59e0b", "#ec4899", "#a855f7", "#14b8a6", "#f97316", "#06b6d4"];
 
     const startBtn = document.getElementById("startBtn");
@@ -56,6 +95,11 @@
     const dspBadge = document.getElementById("dspBadge");
     const transcript = document.getElementById("transcript");
 
+    const rawCtx = document.getElementById("raw2d").getContext("2d");
+    const filtCtx = document.getElementById("filt2d").getContext("2d");
+    const cleanCtx = document.getElementById("clean2d").getContext("2d");
+    const scopeCtx = document.getElementById("scope1d").getContext("2d");
+
     let ws = null, audioCtx = null, stream = null, processor = null;
     let pending = [], activeTurnEl = null, activeSpeaker = null;
 
@@ -64,7 +108,13 @@
       const ratio = inRate / TARGET_SR;
       const outLen = Math.floor(input.length / ratio);
       const out = new Float32Array(outLen);
-      for (let i = 0; i < outLen; i++) out[i] = input[Math.floor(i * ratio)];
+      for (let i = 0; i < outLen; i++) {
+        const s = Math.floor(i * ratio);
+        const e = Math.max(s + 1, Math.min(input.length, Math.floor((i + 1) * ratio)));
+        let acc = 0.0;
+        for (let j = s; j < e; j++) acc += input[j];
+        out[i] = acc / (e - s);
+      }
       return out;
     }
 
@@ -76,6 +126,85 @@
         view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
       }
       return buf;
+    }
+
+    function specColor(db) {
+      const t = Math.max(0, Math.min(1, (db + 85) / 70));
+      const r = Math.round(Math.min(255, Math.max(0, 280 * t - 25)));
+      const g = Math.round(Math.min(255, Math.max(0, 290 * (t - 0.32))));
+      const b = Math.round(t < 0.5 ? 60 + 280 * t : 200 * (1.2 - t));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function filterColor(db) {
+      const t = Math.max(0, Math.min(1, (db + 36) / 36));
+      const r = Math.round(12 + 40 * t);
+      const g = Math.round(25 + 205 * t);
+      const b = Math.round(45 + 190 * Math.sqrt(t));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function pushWaterfallColumn(ctx, values, colorFn) {
+      const w = ctx.canvas.width, h = ctx.canvas.height;
+      ctx.drawImage(ctx.canvas, 1, 0, w - 1, h, 0, 0, w - 1, h);
+      const n = Math.min(h, values.length);
+      for (let bin = 0; bin < n; bin++) {
+        ctx.fillStyle = colorFn(values[bin]);
+        ctx.fillRect(w - 1, h - 1 - bin, 1, 1);
+      }
+    }
+
+    function drawScope1D(viz) {
+      const w = scopeCtx.canvas.width, h = scopeCtx.canvas.height;
+      scopeCtx.fillStyle = "#05070b";
+      scopeCtx.fillRect(0, 0, w, h);
+
+      const plotCurve = (arr, minV, maxV, color, dashed = false) => {
+        if (!arr || arr.length < 2) return;
+        scopeCtx.save();
+        scopeCtx.strokeStyle = color;
+        scopeCtx.lineWidth = 1.4;
+        if (dashed) scopeCtx.setLineDash([4, 3]);
+        scopeCtx.beginPath();
+        for (let i = 0; i < arr.length; i++) {
+          const x = (i / (arr.length - 1)) * w;
+          const norm = Math.max(0, Math.min(1, (arr[i] - minV) / (maxV - minV)));
+          const y = h - 4 - norm * (h - 10);
+          if (i === 0) scopeCtx.moveTo(x, y); else scopeCtx.lineTo(x, y);
+        }
+        scopeCtx.stroke();
+        scopeCtx.restore();
+      };
+
+      // Top/full overlay: 0-8 kHz spectra & active Bode filter response
+      plotCurve(viz.raw_spec_db, -85, 0, "#64748b");
+      plotCurve(viz.noise_db, -85, 0, "#f59e0b", true);
+      plotCurve(viz.biquad_db, -36, 2, "#3b82f6", true);
+      plotCurve(viz.filter_gain_db, -36, 2, "#22d3ee");
+
+      // Overlaid 1D time-domain waveforms centered near bottom half
+      const plotWave = (arr, color) => {
+        if (!arr || arr.length < 2) return;
+        scopeCtx.strokeStyle = color;
+        scopeCtx.lineWidth = 1.2;
+        scopeCtx.beginPath();
+        for (let i = 0; i < arr.length; i++) {
+          const x = (i / (arr.length - 1)) * w;
+          const y = h * 0.72 - Math.max(-0.45, Math.min(0.45, arr[i])) * (h * 0.55);
+          if (i === 0) scopeCtx.moveTo(x, y); else scopeCtx.lineTo(x, y);
+        }
+        scopeCtx.stroke();
+      };
+      plotWave(viz.raw_wave, "rgba(148,163,184,0.45)");
+      plotWave(viz.clean_wave, "#22c55e");
+    }
+
+    function renderViz(viz) {
+      if (!viz) return;
+      if (viz.raw_spec_db) pushWaterfallColumn(rawCtx, viz.raw_spec_db, specColor);
+      if (viz.filter_gain_db) pushWaterfallColumn(filtCtx, viz.filter_gain_db, filterColor);
+      if (viz.clean_spec_db) pushWaterfallColumn(cleanCtx, viz.clean_spec_db, specColor);
+      drawScope1D(viz);
     }
 
     function speakerColor(speakerId) {
@@ -113,6 +242,7 @@
     }
 
     function renderEvent(ev) {
+      if (ev.viz) renderViz(ev.viz);
       if (typeof ev.rms === "number") {
         meter.style.width = Math.min(100, Math.round(ev.rms * 700)) + "%";
       }
@@ -163,8 +293,10 @@
         connBadge.textContent = "Listening";
         startBtn.disabled = true;
         stopBtn.disabled = false;
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-        audioCtx = new AudioContext();
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false }
+        });
+        audioCtx = new AudioContext({ sampleRate: TARGET_SR });
         const src = audioCtx.createMediaStreamSource(stream);
         processor = audioCtx.createScriptProcessor(4096, 1, 1);
         processor.onaudioprocess = (e) => {

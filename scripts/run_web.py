@@ -33,6 +33,7 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_num_threads(4)
 
+    default_v3 = ROOT / "checkpoints" / "v3_rizeh_hybrid_fa_en" / "latest"
     default_zip = ROOT / "checkpoints" / "rizeh-v1.6"
     default_spk = ROOT / "checkpoints" / "speaker" / "campplus.onnx"
     default_vad = ROOT / "checkpoints" / "speaker" / "silero_vad.onnx"
@@ -42,7 +43,14 @@ def main() -> None:
         hw = detect_hardware()
         stt_model = FastConformerCTC.from_pretrained(args.checkpoint, device=hw.device)
         stt_model.eval()
-        print(f"Loaded FastConformerCTC checkpoint from {args.checkpoint} on {hw.device}")
+        print(f"Loaded checkpoint from {args.checkpoint} on {hw.device}", flush=True)
+    elif not args.zipformer and (default_v3 / "model.safetensors").exists():
+        from persian_stt.models.rizeh_hybrid import RizehHybridFastConformer
+
+        hw = detect_hardware()
+        stt_model = RizehHybridFastConformer.from_pretrained(default_v3, device=hw.device)
+        stt_model.eval()
+        print(f"Loaded v3 Rizeh Hybrid Apache-2.0 from {default_v3} on {hw.device}", flush=True)
     elif args.zipformer or default_zip.exists():
         from persian_stt.models.zipformer import ZipformerStream
 
@@ -53,7 +61,7 @@ def main() -> None:
     spk_path = args.speaker_model or (str(default_spk) if default_spk.exists() else None)
     vad_path = args.vad_model or (str(default_vad) if default_vad.exists() else None)
     embedder = CamPlusOnnxEmbedder(spk_path) if spk_path else None
-    threshold = args.speaker_threshold if args.speaker_threshold is not None else (0.46 if embedder else 0.72)
+    threshold = args.speaker_threshold if args.speaker_threshold is not None else (0.44 if embedder else 0.72)
 
     print(
         f"Pipeline: dsp={not args.no_denoise}, max_speakers={args.max_speakers}, "

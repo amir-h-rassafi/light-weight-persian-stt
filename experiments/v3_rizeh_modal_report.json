@@ -1,0 +1,102 @@
+{
+  "before": {
+    "fa_dev": {
+      "wer_norm": 15.32,
+      "cer_norm": 3.72,
+      "wer_strict_zwnj": 24.46,
+      "cer_strict_zwnj": 4.6,
+      "empty": 0,
+      "n": 63
+    },
+    "cs_dev": {
+      "wer_norm": 33.73,
+      "cer_norm": 32.81,
+      "wer_strict_zwnj": 38.96,
+      "cer_strict_zwnj": 33.28,
+      "empty": 0,
+      "n": 24,
+      "cs_wer": 33.73,
+      "en_term_recall": 0.0
+    }
+  },
+  "after_best": {
+    "fa_dev": {
+      "wer_norm": 15.49,
+      "cer_norm": 3.9,
+      "wer_strict_zwnj": 23.2,
+      "cer_strict_zwnj": 4.67,
+      "empty": 0,
+      "n": 63
+    },
+    "cs_dev": {
+      "wer_norm": 33.73,
+      "cer_norm": 33.91,
+      "wer_strict_zwnj": 38.34,
+      "cer_strict_zwnj": 34.32,
+      "empty": 0,
+      "n": 24,
+      "cs_wer": 33.73,
+      "en_term_recall": 0.0
+    }
+  },
+  "stage1": {
+    "stage": "stage1_heads",
+    "steps": 400,
+    "initial_loss": 321.2441,
+    "final_loss": 192.6082,
+    "best_eval": {
+      "stage": "stage1_heads",
+      "step": 400,
+      "fa_dev": {
+        "wer_norm": 16.7,
+        "cer_norm": 4.18,
+        "wer_strict_zwnj": 23.92,
+        "cer_strict_zwnj": 4.91,
+        "empty": 0,
+        "n": 63
+      },
+      "cs_dev": {
+        "wer_norm": 34.03,
+        "cer_norm": 33.91,
+        "wer_strict_zwnj": 38.34,
+        "cer_strict_zwnj": 34.32,
+        "empty": 0,
+        "n": 24,
+        "cs_wer": 34.03,
+        "en_term_recall": 0.0
+      },
+      "combined_score": 26.909
+    }
+  },
+  "stage2": {
+    "stage": "stage2_joint",
+    "steps": 1800,
+    "initial_loss": 87.9544,
+    "final_loss": 54.9197,
+    "best_eval": {
+      "stage": "stage2_joint",
+      "step": 1200,
+      "fa_dev": {
+        "wer_norm": 15.49,
+        "cer_norm": 3.9,
+        "wer_strict_zwnj": 23.2,
+        "cer_strict_zwnj": 4.67,
+        "empty": 0,
+        "n": 63
+      },
+      "cs_dev": {
+        "wer_norm": 33.73,
+        "cer_norm": 33.91,
+        "wer_strict_zwnj": 38.34,
+        "cer_strict_zwnj": 34.32,
+        "empty": 0,
+        "n": 24,
+        "cs_wer": 33.73,
+        "en_term_recall": 0.0
+      },
+      "combined_score": 25.609
+    }
+  },
+  "gpu_elapsed_seconds": 550.55,
+  "estimated_cost_usd": 0.3626
+}

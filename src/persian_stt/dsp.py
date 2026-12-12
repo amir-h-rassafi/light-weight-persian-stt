@@ -13,6 +13,7 @@ class DenoiseResult:
     raw_rms: float
     clean_rms: float
     est_snr_db: float
+    viz: dict[str, list[float]] | None = None
 
 
 class StatefulBiquadFilter:
@@ -23,6 +24,16 @@ class StatefulBiquadFilter:
         self.a1, self.a2 = a
         self.z1 = 0.0
         self.z2 = 0.0
+
+    def freq_response_mag(self, n_fft: int = 512) -> torch.Tensor:
+        """Exact transfer magnitude |H(e^{jw})| across rfft bins (0..Fs/2)."""
+        k = torch.arange(n_fft // 2 + 1, dtype=torch.float64)
+        w = 2.0 * math.pi * k / float(n_fft)
+        ejw1 = torch.complex(torch.cos(-w), torch.sin(-w))
+        ejw2 = torch.complex(torch.cos(-2.0 * w), torch.sin(-2.0 * w))
+        num = self.b0 + self.b1 * ejw1 + self.b2 * ejw2
+        den = 1.0 + self.a1 * ejw1 + self.a2 * ejw2
+        return (num.abs() / den.abs().clamp_min(1e-12)).float()
 
     @classmethod
     def butterworth_highpass(cls, cutoff_hz: float, sample_rate: int = 16000) -> "StatefulBiquadFilter":
@@ -92,6 +103,7 @@ class StreamingWienerDenoiser:
         self.noise_psd = torch.full((self.n_bins,), 1e-6, dtype=torch.float32)
         self.smooth_power = torch.zeros(self.n_bins, dtype=torch.float32)
         self.prev_post_gain_power = torch.zeros(self.n_bins, dtype=torch.float32)
+        self.last_mean_gain = torch.ones(self.n_bins, dtype=torch.float32)
         self._frames_seen = 0
         self.last_snr_db = 0.0
 
@@ -103,6 +115,7 @@ class StreamingWienerDenoiser:
 
         out_hops: list[torch.Tensor] = []
         snr_accum = 0.0
+        gain_accum = torch.zeros(self.n_bins, dtype=torch.float32)
         n_frames = 0
 
         while self.in_buf.numel() >= self.n_fft:
@@ -132,6 +145,7 @@ class StreamingWienerDenoiser:
             dd_snr = 0.75 * (self.prev_post_gain_power / self.noise_psd.clamp_min(1e-10)) + 0.25 * inst_snr
             dd_smooth = F.avg_pool1d(dd_snr.view(1, 1, -1), kernel_size=3, stride=1, padding=1).view(-1)
             gain = (dd_smooth / (1.0 + dd_smooth)).clamp(min=self.min_gain, max=1.0)
+            gain_accum += gain
 
             clean_spec = spec * gain
             self.prev_post_gain_power = clean_spec.abs().pow(2)
@@ -154,6 +168,7 @@ class StreamingWienerDenoiser:
 
         if n_frames > 0:
             self.last_snr_db = max(-10.0, min(45.0, snr_accum / n_frames))
+            self.last_mean_gain = gain_accum / float(n_frames)
 
         if not out_hops:
             return torch.zeros(0, dtype=torch.float32)
@@ -172,14 +187,20 @@ class StreamingSpeechEnhancer:
         sample_rate: int = 16000,
         target_rms: float = 0.055,
         max_agc_gain: float = 4.5,
-        gate_rms: float = 0.012,
+        gate_rms: float = 0.008,
     ) -> None:
         self.hp1 = StatefulBiquadFilter.butterworth_highpass(85.0, sample_rate)
         self.hp2 = StatefulBiquadFilter.butterworth_highpass(85.0, sample_rate)
         self.lp = StatefulBiquadFilter.butterworth_lowpass(7600.0, sample_rate)
         self.wiener = StreamingWienerDenoiser(
-            n_fft=512, hop_length=160, over_subtraction=1.6, min_gain=0.10
+            n_fft=512, hop_length=160, over_subtraction=1.25, min_gain=0.14
         )
+        self.biquad_mag_257 = (
+            self.hp1.freq_response_mag(512)
+            * self.hp2.freq_response_mag(512)
+            * self.lp.freq_response_mag(512)
+        ).clamp_min(1e-3)
+        self.spec_power_norm = float(self.wiener.win.sum().pow(2)) * 0.25
         self.target_rms = target_rms
         self.max_agc_gain = max_agc_gain
         self.gate_rms = gate_rms
@@ -192,7 +213,37 @@ class StreamingSpeechEnhancer:
         self.wiener.reset()
         self.agc_gain = 1.0
 
-    def process_chunk(self, raw_chunk_16k: torch.Tensor) -> DenoiseResult:
+    def _pool64(self, vec_257: torch.Tensor, *, decimals: int = 1) -> list[float]:
+        pooled = F.adaptive_avg_pool1d(vec_257.view(1, 1, -1), 64).view(-1)
+        return [round(float(v), decimals) for v in pooled]
+
+    def _spec_db_64(self, wav: torch.Tensor) -> list[float]:
+        frames = wav.unfold(0, 512, 160) * self.wiener.win
+        power = torch.fft.rfft(frames).abs().pow(2).mean(dim=0) / self.spec_power_norm
+        db = (10.0 * torch.log10(power.clamp_min(1e-9))).clamp(-85.0, 0.0)
+        return self._pool64(db)
+
+    def _build_viz(self, raw: torch.Tensor, out: torch.Tensor) -> dict[str, list[float]]:
+        total_gain = (self.biquad_mag_257 * self.wiener.last_mean_gain).clamp_min(1e-3)
+        filter_db = (20.0 * torch.log10(total_gain)).clamp(-36.0, 0.0)
+        biquad_db = (20.0 * torch.log10(self.biquad_mag_257)).clamp(-36.0, 0.0)
+        noise_pow = self.wiener.noise_psd / self.spec_power_norm
+        noise_db = (10.0 * torch.log10(noise_pow.clamp_min(1e-9))).clamp(-85.0, 0.0)
+
+        idx = torch.linspace(0, raw.numel() - 1, steps=64).long()
+        return {
+            "raw_spec_db": self._spec_db_64(raw),
+            "filter_gain_db": self._pool64(filter_db),
+            "biquad_db": self._pool64(biquad_db),
+            "clean_spec_db": self._spec_db_64(out),
+            "noise_db": self._pool64(noise_db),
+            "raw_wave": [round(float(v), 4) for v in raw[idx]],
+            "clean_wave": [round(float(v), 4) for v in out[idx]],
+        }
+
+    def process_chunk(
+        self, raw_chunk_16k: torch.Tensor, *, include_viz: bool = False
+    ) -> DenoiseResult:
         raw = raw_chunk_16k.detach().float().flatten()
         raw_rms = float(raw.pow(2).mean().sqrt()) if raw.numel() else 0.0
         if raw.numel() == 0:
@@ -202,18 +253,22 @@ class StreamingSpeechEnhancer:
         x = self.wiener.process(x)
         clean_rms = float(x.pow(2).mean().sqrt())
 
-        if clean_rms >= self.gate_rms and self.wiener.last_snr_db >= 5.0:
+        snr_db = self.wiener.last_snr_db
+        if clean_rms >= self.gate_rms and snr_db >= 5.0:
             desired_gain = min(self.max_agc_gain, max(0.5, self.target_rms / clean_rms))
             self.agc_gain = 0.70 * self.agc_gain + 0.30 * desired_gain
+        elif snr_db < 3.0:
+            self.agc_gain = 0.55 * self.agc_gain + 0.45 * 0.25
         else:
-            # Smoothly attenuate low-SNR background noise rather than boosting it
-            self.agc_gain = 0.50 * self.agc_gain + 0.50 * 0.25
+            self.agc_gain = 0.90 * self.agc_gain + 0.10 * 1.0
 
         out = torch.tanh(x * self.agc_gain * 1.05) / 1.05
         out_rms = float(out.pow(2).mean().sqrt())
+        viz = self._build_viz(raw, out) if (include_viz and raw.numel() >= 512) else None
         return DenoiseResult(
             clean_wav=out,
             raw_rms=raw_rms,
             clean_rms=out_rms,
-            est_snr_db=self.wiener.last_snr_db,
+            est_snr_db=snr_db,
+            viz=viz,
         )

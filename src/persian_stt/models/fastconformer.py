@@ -358,6 +358,10 @@ class FastConformerCTC(BaseSTT):
     ) -> "FastConformerCTC":
         d = Path(model_dir)
         spec = load_arch_spec(d / "arch_spec.yaml")
+        if spec.arch_id == "v3_rizeh_hybrid":
+            from persian_stt.models.rizeh_hybrid import RizehHybridFastConformer
+
+            return RizehHybridFastConformer.from_pretrained(d, device=device)  # type: ignore[return-value]
         tok_path = d / "tokenizer.model"
         tokenizer = BilingualCTCTokenizer(tok_path) if tok_path.exists() else None
         if spec.bounded_streaming:
@@ -372,13 +376,17 @@ class FastConformerCTC(BaseSTT):
 
 def build_model(
     arch_id: str = "v1_fastconformer_ctc",
-    tokenizer: BilingualCTCTokenizer | None = None,
+    tokenizer: Any | None = None,
 ) -> FastConformerCTC:
     if arch_id not in ARCH_REGISTRY:
         raise KeyError(f"Unknown arch_id '{arch_id}'. Available: {list(ARCH_REGISTRY)}")
     spec = ARCH_REGISTRY[arch_id]
     if tokenizer is not None:
         spec = replace(spec, vocab_size=tokenizer.vocab_size)
+    if spec.arch_id == "v3_rizeh_hybrid":
+        from persian_stt.models.rizeh_hybrid import RizehHybridFastConformer
+
+        return RizehHybridFastConformer(spec=spec, tokenizer=tokenizer)  # type: ignore[return-value]
     if spec.bounded_streaming:
         from persian_stt.models.streaming import StreamingCTC
 

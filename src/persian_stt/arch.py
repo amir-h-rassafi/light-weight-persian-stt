@@ -94,6 +94,28 @@ ARCH_REGISTRY: dict[str, ArchSpec] = {
         conv_kernel=9,
         ffn_mult=4,
     ),
+    # 32.8M. Cache-aware FastConformer-Hybrid (RNN-T + CTC) adapted from Apache-2.0 Rizeh 0.9.
+    "v3_rizeh_hybrid": ArchSpec(
+        arch_id="v3_rizeh_hybrid",
+        version="3.0.0",
+        locale="fa-IR+en",
+        license="Apache-2.0",
+        hf_target="amirrassafi/light-weight-persian-stt-v3",
+        sample_rate=16000,
+        n_mels=80,
+        subsampling_factor=8,
+        frame_stride_ms=80,
+        vocab_size=1280,
+        d_model=256,
+        n_layers=16,
+        n_heads=4,
+        streaming_chunk_ms=160,
+        conv_kernel=9,
+        ffn_mult=4,
+        bounded_streaming=True,
+        right_context_ms=80,
+        left_context_ms=5600,
+    ),
 }
 
 

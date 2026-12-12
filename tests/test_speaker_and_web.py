@@ -13,6 +13,7 @@ from persian_stt.dsp import StreamingSpeechEnhancer
 from persian_stt.speaker import (
     CamPlusOnnxEmbedder,
     OnlineSpeakerTracker,
+    SileroVoiceActivity,
     extract_speaker_features,
 )
 from persian_stt.web_app import DemoStubSTT, create_app
@@ -263,3 +264,48 @@ def test_real_deepmine_8_speakers_denoised_reidentification() -> None:
     per_call_ms = 1000.0 * (time.perf_counter() - t0) / 16.0
     assert correct >= 7, f"Expected >= 7/8 re-identified speakers, got {correct}/8"
     assert per_call_ms < 100.0
+
+
+@pytest.mark.skipif(
+    not Path("checkpoints/speaker/campplus.onnx").exists()
+    or not Path("checkpoints/speaker/silero_vad.onnx").exists()
+    or not Path("/home/amir/Downloads/SampleDeepMine/wav").exists(),
+    reason="Local ONNX models or SampleDeepMine audio not available",
+)
+def test_single_speaker_multi_pause_never_increments_speaker() -> None:
+    embedder = CamPlusOnnxEmbedder("checkpoints/speaker/campplus.onnx")
+    app = create_app(
+        stt_model=DemoStubSTT(),
+        embedder=embedder,
+        speaker_threshold=0.44,
+        max_speakers=20,
+        enable_dsp=True,
+        vad_factory=lambda: SileroVoiceActivity("checkpoints/speaker/silero_vad.onnx"),
+    )
+
+    spk_dir = Path("/home/amir/Downloads/SampleDeepMine/wav/R000237")
+    wav_paths = [p for p in sorted(spk_dir.rglob("*.wav")) if sf.info(p).duration >= 3.0][:5]
+    assert len(wav_paths) == 5
+
+    chunk_samples = 5120  # 320 ms
+    pause = np.zeros(chunk_samples * 5, dtype=np.int16).tobytes()
+
+    with TestClient(app) as client, client.websocket_connect("/ws/live") as ws:
+        finals = []
+        for p in wav_paths:
+            data, _ = sf.read(p, dtype="float32")
+            pcm = (np.clip(data, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+            payload = pcm + pause
+            for i in range(0, len(payload), chunk_samples * 2):
+                chunk = payload[i : i + chunk_samples * 2]
+                if len(chunk) < chunk_samples * 2:
+                    chunk = chunk + b"\x00" * (chunk_samples * 2 - len(chunk))
+                ws.send_bytes(chunk)
+                ev = ws.receive_json()
+                assert "viz" in ev
+                if ev["type"] == "final":
+                    finals.append(ev)
+
+        assert len(finals) == 5
+        assert all(f["speaker_id"] == "Speaker 1" for f in finals)
+        assert finals[-1]["num_speakers"] == 1
