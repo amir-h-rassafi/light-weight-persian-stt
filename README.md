@@ -3,7 +3,7 @@
 ## Goal
 Build a lightweight, high-accuracy (**`< 5%` `fa-IR` WER target**), **real-time streaming Iranian Persian (`fa-IR`) Speech-to-Text** model in **PyTorch** with **Persian–English code-switching** and **online same/different speaker tracking**—built step-by-step to learn every layer, run natively in a browser mic prototype, laptops, and mobile (`<60 MB` INT8), and release open-source (MIT) on [`huggingface.co/amirrassafi`](https://huggingface.co/amirrassafi).
 
-[Model architecture and v2 streaming design](docs/model-architecture.md)
+[Model architecture and v2 streaming design](docs/model-architecture.md). [Shapes, failures, and WER by model](docs/experiments.md).
 
 ## Experiment Tracker
 Training method, bilingual tokenizer & hyperparameters: [`docs/training-approach.md`](docs/training-approach.md) | Ledger: [`experiments/runs.jsonl`](experiments/runs.jsonl)
@@ -15,6 +15,7 @@ Training method, bilingual tokenizer & hyperparameters: [`docs/training-approach
 | `v1.1-med` | `v1_fastconformer_med` | 58.9M | 1024 (fa+en) | [approach](docs/training-approach.md#v11-med) | — | — | — | 160ms / — | ~59 MB | next run |
 | `v1.2-warmstart-lm` | `v1_fastconformer_med` | 58.9M | 1024 (fa+en) | [approach](docs/training-approach.md#v12-warmstart-lm) | — | — | — | 160ms / — | ~59 MB | target <5% WER |
 | `v2.0-modal-probe` | `v2_streaming_ctc` | 49.5M | 512 (fa+en) | [approach](docs/training-approach.md#v20-streaming) | 100.0% (dev) | 100.0% (dev) | — | 320+160ms / 0.163 (CPU) | ~49.5 MB weights | stopped on blank collapse; saved step 250 scored on 24 clips |
+| `v4.0-koochik-fa-en` | `v4_koochik_hybrid` | 114.8M | 1280 (fa+en) | [approach](docs/training-approach.md#v40-koochik-hybrid) | 12.78% (FLEURS) / 17.40% (CV) | 4.97% (FLEURS) | 34.30% (0.0% EN recall) | 16.8ms / 0.108 (CUDA) | ~115 MB fp16/bf16 | Modal L40S $0.56 (846s); fa_dev 13.43->11.70%; Latin EN needs v4.1 fix |
 <!-- METRICS_TABLE_END -->
 
 ## Materials

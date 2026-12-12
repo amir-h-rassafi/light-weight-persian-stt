@@ -7,6 +7,7 @@ Architecture id `v3_rizeh_hybrid`. License Apache-2.0.
 import math
 import shutil
 import tarfile
+from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -141,24 +142,24 @@ class CausalConv2D(nn.Conv2d):
 class DwStridingCausalSubsampling(nn.Module):
     """8x depthwise-separable causal ConvSubsampling matching NeMo `encoder.pre_encode`."""
 
-    def __init__(self, n_mels: int = 80, d_model: int = 256) -> None:
+    def __init__(self, n_mels: int = 80, d_model: int = 256, conv_channels: int = 256) -> None:
         super().__init__()
         self.conv = nn.ModuleList(
             [
-                CausalConv2D(1, d_model, kernel_size=3, stride=2),
+                CausalConv2D(1, conv_channels, kernel_size=3, stride=2),
                 nn.ReLU(inplace=True),
-                CausalConv2D(d_model, d_model, kernel_size=3, stride=2, groups=d_model),
-                nn.Conv2d(d_model, d_model, kernel_size=1, stride=1, padding=0),
+                CausalConv2D(conv_channels, conv_channels, kernel_size=3, stride=2, groups=conv_channels),
+                nn.Conv2d(conv_channels, conv_channels, kernel_size=1, stride=1, padding=0),
                 nn.ReLU(inplace=True),
-                CausalConv2D(d_model, d_model, kernel_size=3, stride=2, groups=d_model),
-                nn.Conv2d(d_model, d_model, kernel_size=1, stride=1, padding=0),
+                CausalConv2D(conv_channels, conv_channels, kernel_size=3, stride=2, groups=conv_channels),
+                nn.Conv2d(conv_channels, conv_channels, kernel_size=1, stride=1, padding=0),
                 nn.ReLU(inplace=True),
             ]
         )
         out_freq = n_mels
         for _ in range(3):
             out_freq = (out_freq + 3 - 3) // 2 + 1
-        self.out = nn.Linear(d_model * out_freq, d_model)
+        self.out = nn.Linear(conv_channels * out_freq, d_model)
 
     @staticmethod
     def calc_length(mel_lengths: torch.Tensor) -> torch.Tensor:
@@ -207,27 +208,53 @@ class RelPositionMultiHeadAttention(nn.Module):
         pos_emb: torch.Tensor,
     ) -> torch.Tensor:
         b, t, _ = x.shape
-        orig_dtype = x.dtype
-        with torch.amp.autocast(x.device.type, enabled=False):
-            xf = x.float()
-            pf = pos_emb.float()
-            q = self.linear_q(xf).view(b, t, self.h, self.d_k)
-            k = self.linear_k(xf).view(b, t, self.h, self.d_k).transpose(1, 2)
-            v = self.linear_v(xf).view(b, t, self.h, self.d_k).transpose(1, 2)
+        q = self.linear_q(x).view(b, t, self.h, self.d_k)
+        k = self.linear_k(x).view(b, t, self.h, self.d_k).transpose(1, 2)
+        v = self.linear_v(x).view(b, t, self.h, self.d_k).transpose(1, 2)
 
-            p = self.linear_pos(pf).view(pf.shape[0], -1, self.h, self.d_k).transpose(1, 2)
-            q_with_u = (q + self.pos_bias_u).transpose(1, 2)
-            q_with_v = (q + self.pos_bias_v).transpose(1, 2)
+        p = self.linear_pos(pos_emb.to(x.dtype)).view(pos_emb.shape[0], -1, self.h, self.d_k).transpose(1, 2)
+        q_with_u = (q + self.pos_bias_u.to(q.dtype)).transpose(1, 2)
+        q_with_v = (q + self.pos_bias_v.to(q.dtype)).transpose(1, 2)
 
-            matrix_ac = torch.matmul(q_with_u, k.transpose(-2, -1))
-            matrix_bd = self.rel_shift(torch.matmul(q_with_v, p.transpose(-2, -1)))[:, :, :, :t]
-            scores = (matrix_ac + matrix_bd) / self.s_d_k
+        matrix_ac = torch.matmul(q_with_u, k.transpose(-2, -1))
+        matrix_bd = self.rel_shift(torch.matmul(q_with_v, p.transpose(-2, -1)))[:, :, :, :t]
+        scores = (matrix_ac + matrix_bd).float() / self.s_d_k
 
-            mask_4d = att_mask.unsqueeze(1)
-            scores = scores.masked_fill(mask_4d, -10000.0)
-            attn = self.dropout(torch.softmax(scores, dim=-1).masked_fill(mask_4d, 0.0))
-            out = torch.matmul(attn, v).transpose(1, 2).reshape(b, t, self.h * self.d_k)
-            return self.linear_out(out).to(orig_dtype)
+        mask_4d = att_mask.unsqueeze(1)
+        scores = scores.masked_fill(mask_4d, -10000.0)
+        attn = self.dropout(torch.softmax(scores, dim=-1).masked_fill(mask_4d, 0.0)).to(v.dtype)
+        out = torch.matmul(attn, v).transpose(1, 2).reshape(b, t, self.h * self.d_k)
+        return self.linear_out(out)
+
+    def forward_chunk(
+        self,
+        x: torch.Tensor,
+        pos_emb: torch.Tensor,
+        kv_cache: tuple[torch.Tensor, torch.Tensor] | None = None,
+        left_ctx: int = 70,
+    ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor]]:
+        b, m, _ = x.shape
+        q = self.linear_q(x).view(b, m, self.h, self.d_k)
+        k_new = self.linear_k(x).view(b, m, self.h, self.d_k).transpose(1, 2)
+        v_new = self.linear_v(x).view(b, m, self.h, self.d_k).transpose(1, 2)
+        if kv_cache is not None:
+            k = torch.cat([kv_cache[0], k_new], dim=2)
+            v = torch.cat([kv_cache[1], v_new], dim=2)
+        else:
+            k, v = k_new, v_new
+        k_len = k.shape[2]
+
+        p = self.linear_pos(pos_emb.to(x.dtype)).view(pos_emb.shape[0], -1, self.h, self.d_k).transpose(1, 2)
+        q_with_u = (q + self.pos_bias_u.to(q.dtype)).transpose(1, 2)
+        q_with_v = (q + self.pos_bias_v.to(q.dtype)).transpose(1, 2)
+
+        matrix_ac = torch.matmul(q_with_u, k.transpose(-2, -1))
+        matrix_bd = self.rel_shift(torch.matmul(q_with_v, p.transpose(-2, -1)))[:, :, :, :k_len]
+        scores = (matrix_ac + matrix_bd).float() / self.s_d_k
+        attn = self.dropout(torch.softmax(scores, dim=-1)).to(v.dtype)
+        out = torch.matmul(attn, v).transpose(1, 2).reshape(b, m, self.h * self.d_k)
+        new_cache = (k[:, :, -left_ctx:].detach(), v[:, :, -left_ctx:].detach())
+        return self.linear_out(out), new_cache
 
 
 class NeMoConformerFeedForward(nn.Module):
@@ -258,6 +285,20 @@ class NeMoConformerConv(nn.Module):
         h = self.depthwise_conv(F.pad(h, (self.kernel_size - 1, 0)))
         h = F.silu(self.batch_norm(h.transpose(1, 2))).transpose(1, 2)
         return self.pointwise_conv2(h).transpose(1, 2)
+
+    def forward_chunk(
+        self, x: torch.Tensor, conv_cache: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        h = F.glu(self.pointwise_conv1(x.transpose(1, 2)), dim=1)
+        if conv_cache is None:
+            conv_cache = torch.zeros(
+                h.shape[0], h.shape[1], self.kernel_size - 1, device=h.device, dtype=h.dtype
+            )
+        h_cat = torch.cat([conv_cache, h], dim=-1)
+        new_cache = h_cat[:, :, -(self.kernel_size - 1) :].detach()
+        h = self.depthwise_conv(h_cat)
+        h = F.silu(self.batch_norm(h.transpose(1, 2))).transpose(1, 2)
+        return self.pointwise_conv2(h).transpose(1, 2), new_cache
 
 
 class NeMoConformerLayer(nn.Module):
@@ -293,6 +334,24 @@ class NeMoConformerLayer(nn.Module):
         x = x + self.dropout(self.conv(self.norm_conv(x), pad_mask))
         x = x + self.dropout(self.feed_forward2(self.norm_feed_forward2(x))) * 0.5
         return self.norm_out(x)
+
+    def forward_chunk(
+        self,
+        x: torch.Tensor,
+        pos_emb: torch.Tensor,
+        layer_cache: tuple[tuple[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
+        left_ctx: int = 70,
+    ) -> tuple[torch.Tensor, tuple[tuple[torch.Tensor, torch.Tensor], torch.Tensor]]:
+        kv_cache, conv_cache = layer_cache if layer_cache is not None else (None, None)
+        x = x + self.dropout(self.feed_forward1(self.norm_feed_forward1(x))) * 0.5
+        attn_out, new_kv = self.self_attn.forward_chunk(
+            self.norm_self_att(x), pos_emb, kv_cache=kv_cache, left_ctx=left_ctx
+        )
+        x = x + self.dropout(attn_out)
+        conv_out, new_conv = self.conv.forward_chunk(self.norm_conv(x), conv_cache=conv_cache)
+        x = x + self.dropout(conv_out)
+        x = x + self.dropout(self.feed_forward2(self.norm_feed_forward2(x))) * 0.5
+        return self.norm_out(x), (new_kv, new_conv)
 
 
 class NeMoConformerEncoder(nn.Module):
@@ -372,6 +431,22 @@ class NeMoConformerEncoder(nn.Module):
             x = layer(x, att_mask, pos_emb, pad_mask)
         return x, enc_lengths
 
+    def forward_chunk(
+        self,
+        x_pre: torch.Tensor,
+        caches: list[tuple[tuple[torch.Tensor, torch.Tensor], torch.Tensor]] | None = None,
+        left_ctx: int = 70,
+    ) -> tuple[torch.Tensor, list[tuple[tuple[torch.Tensor, torch.Tensor], torch.Tensor]]]:
+        x = x_pre * self.xscale
+        cache_len = 0 if (caches is None or caches[0] is None) else caches[0][0][0].shape[2]
+        pos_emb = self.build_rel_pos_emb(cache_len + x.shape[1], self.d_model, x.device, x.dtype)
+        new_caches: list[tuple[tuple[torch.Tensor, torch.Tensor], torch.Tensor]] = []
+        for idx, layer in enumerate(self.layers):
+            layer_cache = caches[idx] if caches is not None else None
+            x, new_cache = layer.forward_chunk(x, pos_emb, layer_cache=layer_cache, left_ctx=left_ctx)
+            new_caches.append(new_cache)
+        return x, new_caches
+
 
 class _RNNTPredictionInner(nn.Module):
     def __init__(self, num_classes: int, pred_hidden: int = 640, dropout: float = 0.2) -> None:
@@ -449,6 +524,8 @@ class NeMoCTCDecoder(nn.Module):
 class RizehHybridFastConformer(BaseSTT):
     """Cache-aware FastConformer-Hybrid (RNN-T + CTC), architecture v3_rizeh_hybrid."""
 
+    supports_chunk_frames: bool = True
+
     def __init__(
         self,
         spec: ArchSpec | None = None,
@@ -492,7 +569,7 @@ class RizehHybridFastConformer(BaseSTT):
         self,
         new_tokenizer: RizehBilingualTokenizer,
         *,
-        new_token_bias: float = -15.0,
+        new_token_bias: float = -2.0,
     ) -> None:
         """Expand decoder/joint/ctc_decoder output classes from 1,024 -> 1,280 preserving Persian rows."""
         old_n = self.num_classes
@@ -562,6 +639,8 @@ class RizehHybridFastConformer(BaseSTT):
         augment: bool = True,
         att_context_size: list[int] | None = None,
         ctc_weight: float = 0.3,
+        teacher_ctc_log_probs: torch.Tensor | None = None,
+        distill_weight: float = 0.0,
     ) -> dict[str, torch.Tensor]:
         enc_out, enc_lengths = self.encode_waveforms(
             batch["wav_16k"],
@@ -574,9 +653,17 @@ class RizehHybridFastConformer(BaseSTT):
 
         # Filter to sequences valid for both RNN-T and CTC (T_enc >= 1 and target_lengths >= 1)
         valid = (enc_lengths >= 1) & (target_lengths >= 1) & (target_lengths <= enc_lengths)
+        if teacher_ctc_log_probs is not None and not valid.all():
+            teacher_ctc_log_probs = teacher_ctc_log_probs[valid]
         if not valid.any():
             zero = enc_out.sum() * 0.0
-            return {"loss": zero, "rnnt_loss": zero, "ctc_loss": zero}
+            return {
+                "loss": zero,
+                "rnnt_loss": zero,
+                "ctc_loss": zero,
+                "ctc_blank": zero,
+                "distill_kl": zero,
+            }
         if not valid.all():
             enc_out = enc_out[valid]
             enc_lengths = enc_lengths[valid]
@@ -616,7 +703,24 @@ class RizehHybridFastConformer(BaseSTT):
             zero_infinity=True,
         )
         total = rnnt_loss + ctc_weight * ctc_loss
-        return {"loss": total, "rnnt_loss": rnnt_loss.detach(), "ctc_loss": ctc_loss.detach()}
+        with torch.no_grad():
+            frame_ok = torch.arange(ctc_logits.shape[1], device=ctc_logits.device)[None, :] < enc_lengths[:, None]
+            blank_hits = (ctc_logits.argmax(dim=-1) == self.blank_idx) & frame_ok
+            ctc_blank = blank_hits.sum().float() / frame_ok.sum().clamp_min(1).float()
+        distill_kl = total.detach() * 0.0
+        if distill_weight > 0.0 and teacher_ctc_log_probs is not None:
+            teacher_lp = teacher_ctc_log_probs[:, :max_t].detach()
+            time = min(int(ctc_logits.shape[1]), int(teacher_lp.shape[1]))
+            student_lp = ctc_logits[:, :time].log_softmax(dim=-1)
+            distill_kl = F.kl_div(student_lp, teacher_lp[:, :time], log_target=True, reduction="batchmean")
+            total = total + distill_weight * distill_kl
+        return {
+            "loss": total,
+            "rnnt_loss": rnnt_loss.detach(),
+            "ctc_loss": ctc_loss.detach(),
+            "ctc_blank": ctc_blank.detach(),
+            "distill_kl": distill_kl.detach(),
+        }
 
     @torch.inference_mode()
     def decode_greedy(
@@ -629,13 +733,21 @@ class RizehHybridFastConformer(BaseSTT):
     ) -> list[str]:
         was_training = self.training
         self.eval()
+        dev = next(self.parameters()).device
+        ac_ctx = (
+            torch.amp.autocast("cuda", dtype=torch.bfloat16)
+            if dev.type == "cuda"
+            else nullcontext()
+        )
         try:
-            enc_out, enc_lengths = self.encode_waveforms(
-                wav_16k.to(next(self.parameters()).device),
-                lengths.to(next(self.parameters()).device),
-                augment=False,
-                att_context_size=att_context_size or [70, 6],
-            )
+            with ac_ctx:
+                enc_out, enc_lengths = self.encode_waveforms(
+                    wav_16k.to(dev),
+                    lengths.to(dev),
+                    augment=False,
+                    att_context_size=att_context_size or [70, 6],
+                )
+            enc_out = enc_out.float()
             results: list[str] = []
             for b in range(enc_out.shape[0]):
                 t_len = int(enc_lengths[b])
@@ -662,16 +774,101 @@ class RizehHybridFastConformer(BaseSTT):
             self.train(was_training)
 
     @torch.inference_mode()
+    def decode_beam(
+        self,
+        wav_16k: torch.Tensor,
+        lengths: torch.Tensor,
+        *,
+        att_context_size: list[int] | None = None,
+        beam_size: int = 4,
+        max_symbols_per_step: int = 6,
+    ) -> list[str]:
+        """Prefix-merging RNN-T beam search for offline/final accuracy evaluation."""
+        was_training = self.training
+        self.eval()
+        dev = next(self.parameters()).device
+        ac_ctx = (
+            torch.amp.autocast("cuda", dtype=torch.bfloat16)
+            if dev.type == "cuda"
+            else nullcontext()
+        )
+        try:
+            with ac_ctx:
+                enc_out, enc_lengths = self.encode_waveforms(
+                    wav_16k.to(dev),
+                    lengths.to(dev),
+                    augment=False,
+                    att_context_size=att_context_size or [70, 6],
+                )
+            enc_out = enc_out.float()
+            results: list[str] = []
+            for b in range(enc_out.shape[0]):
+                t_len = int(enc_lengths[b])
+                e_proj = self.joint.enc(enc_out[b, :t_len])
+                init_g, init_state = self.decoder.prediction.step(None, None, dev)
+                init_p = self.joint.pred(init_g)
+                hyps: dict[tuple[int, ...], tuple[float, torch.Tensor, tuple[torch.Tensor, torch.Tensor]]] = {
+                    (): (0.0, init_p, init_state)
+                }
+                for t in range(t_len):
+                    et = e_proj[t]
+                    next_hyps: dict[tuple[int, ...], tuple[float, torch.Tensor, tuple[torch.Tensor, torch.Tensor]]] = {}
+                    cur = sorted(hyps.items(), key=lambda kv: kv[1][0], reverse=True)[:beam_size]
+                    expanded: list[tuple[tuple[int, ...], float, torch.Tensor, tuple[torch.Tensor, torch.Tensor], int]] = [
+                        (seq, score, p_proj, st, 0) for seq, (score, p_proj, st) in cur
+                    ]
+                    while expanded:
+                        seq, score, p_proj, st, sym_cnt = expanded.pop(0)
+                        log_probs = F.log_softmax(self.joint.joint_net(F.relu(et + p_proj)), dim=-1)
+                        blank_score = score + float(log_probs[self.blank_idx])
+                        prev_b = next_hyps.get(seq)
+                        if prev_b is None or blank_score > prev_b[0]:
+                            next_hyps[seq] = (blank_score, p_proj, st)
+                        if sym_cnt >= max_symbols_per_step:
+                            continue
+                        vals, idxs = log_probs[: self.blank_idx].topk(min(beam_size, self.blank_idx))
+                        floor_score = (
+                            sorted((v[0] for v in next_hyps.values()), reverse=True)[beam_size - 1]
+                            if len(next_hyps) >= beam_size
+                            else float("-inf")
+                        )
+                        for val, tok_t in zip(vals, idxs, strict=True):
+                            cand_score = score + float(val)
+                            if cand_score < floor_score:
+                                break
+                            tok = int(tok_t)
+                            new_seq = (*seq, tok)
+                            g_new, st_new = self.decoder.prediction.step(tok, st, dev)
+                            p_new = self.joint.pred(g_new)
+                            expanded.append((new_seq, cand_score, p_new, st_new, sym_cnt + 1))
+                    hyps = dict(
+                        sorted(next_hyps.items(), key=lambda kv: kv[1][0], reverse=True)[:beam_size]
+                    )
+                best_seq = max(
+                    hyps.items(),
+                    key=lambda kv: kv[1][0] / max(1, len(kv[0])) ** 0.15,
+                )[0]
+                if self.tokenizer is None:
+                    results.append(" ".join(map(str, best_seq)))
+                else:
+                    results.append(self.tokenizer.decode(best_seq))
+            return results
+        finally:
+            self.train(was_training)
+
+    @torch.inference_mode()
     def stream_step(
         self,
         chunk_16k: torch.Tensor,
         state: Any | None = None,
         *,
         final: bool = False,
+        chunk_frames: int = 2,
     ) -> tuple[str, Any]:
-        """Causal stateful RNN-T streaming step (`160 ms` chunks under `[70, 1]` attention context)."""
+        """Cache-aware stateful RNN-T streaming step (`chunk_frames * 80 ms` steps)."""
         was_training = self.training
         self.eval()
+        step_frames = max(1, int(chunk_frames))
         try:
             dev = next(self.parameters()).device
             chunk = chunk_16k.detach().float().flatten().to(dev)
@@ -685,31 +882,54 @@ class RizehHybridFastConformer(BaseSTT):
                     "tokens": [],
                     "pred_g": g,
                     "pred_state": pred_state,
+                    "enc_caches": None,
                 }
             if chunk.numel() > 0:
                 state["wav_buf"] = torch.cat([state["wav_buf"], chunk], dim=0)
                 state["received"] += chunk.numel()
 
             total_frames = state["received"] // 1280
-            if not final and state["received"] % 1280 != 0:
-                pass
-            # Hold back 1 encoder frame (80 ms) as causal `[70, 1]` right context until flush/final.
             emit_until = total_frames if final else max(0, total_frames - 1)
-            # Chunk-align emission in steps of 2 frames unless final.
             if not final:
-                emit_until = state["next_frame"] + ((emit_until - state["next_frame"]) // 2) * 2
+                emit_until = (
+                    state["next_frame"]
+                    + ((emit_until - state["next_frame"]) // step_frames) * step_frames
+                )
 
-            if emit_until > state["next_frame"]:
+            if emit_until > state["next_frame"] or (final and state["wav_buf"].numel() > 0):
                 wav = state["wav_buf"]
                 wav_len = torch.tensor([wav.numel()], device=dev, dtype=torch.long)
-                enc_out, enc_lengths = self.encode_waveforms(
-                    wav.unsqueeze(0), wav_len, augment=False, att_context_size=[70, 1]
-                )
                 buf_start_frame = state["buf_start"] // 1280
                 local_start = max(0, state["next_frame"] - buf_start_frame)
-                local_end = min(int(enc_lengths[0]), emit_until - buf_start_frame)
-                if local_end > local_start:
-                    e_proj = self.joint.enc(enc_out[0, local_start:local_end])
+                ac_ctx = (
+                    torch.amp.autocast("cuda", dtype=torch.bfloat16)
+                    if dev.type == "cuda"
+                    else nullcontext()
+                )
+                with ac_ctx:
+                    mel, mel_len = self.preprocessor.featurizer(wav.unsqueeze(0), wav_len, augment=False)
+                    x_pre, enc_lengths = self.encoder.pre_encode(mel, mel_len)
+                    local_end = (
+                        int(enc_lengths[0])
+                        if final
+                        else min(int(enc_lengths[0]), emit_until - buf_start_frame)
+                    )
+                    if local_end > local_start:
+                        enc_chunks: list[torch.Tensor] = []
+                        caches = state["enc_caches"]
+                        for s in range(local_start, local_end, step_frames):
+                            e = min(s + step_frames, local_end)
+                            out_c, caches = self.encoder.forward_chunk(
+                                x_pre[:, s:e], caches=caches, left_ctx=70
+                            )
+                            enc_chunks.append(out_c)
+                        state["enc_caches"] = caches
+                        enc_out = torch.cat(enc_chunks, dim=1).float()
+                    else:
+                        enc_out = None
+
+                if enc_out is not None and enc_out.shape[1] > 0:
+                    e_proj = self.joint.enc(enc_out[0])
                     g = state["pred_g"]
                     pred_state = state["pred_state"]
                     p_proj = self.joint.pred(g)
@@ -727,8 +947,8 @@ class RizehHybridFastConformer(BaseSTT):
                     state["pred_state"] = pred_state
                     state["next_frame"] = buf_start_frame + local_end
 
-                # Keep <= 72 encoder frames (~5.76s) in buffer so attention sees full [70, 1] left context.
-                keep_frame = max(0, state["next_frame"] - 72)
+                # Keep <= 4 past encoder frames (32 mel frames > 14-frame causal subsampling RF)
+                keep_frame = max(0, state["next_frame"] - 4)
                 keep_sample = keep_frame * 1280
                 if keep_sample > state["buf_start"]:
                     drop = keep_sample - state["buf_start"]
@@ -744,10 +964,10 @@ class RizehHybridFastConformer(BaseSTT):
         finally:
             self.train(was_training)
 
-    def finish_stream(self, state: Any) -> tuple[str, Any]:
+    def finish_stream(self, state: Any, *, chunk_frames: int = 2) -> tuple[str, Any]:
         if state is None:
             return "", None
-        return self.stream_step(torch.empty(0), state, final=True)
+        return self.stream_step(torch.empty(0), state, final=True, chunk_frames=chunk_frames)
 
     def save_pretrained(self, save_dir: str | Path) -> Path:
         out = Path(save_dir)
@@ -790,8 +1010,9 @@ class RizehHybridFastConformer(BaseSTT):
         target_dir.mkdir(parents=True, exist_ok=True)
         ckpt_file = target_dir / "model_weights.ckpt"
         tok_file = target_dir / "tokenizer.model"
+        cfg_file = target_dir / "model_config.yaml"
 
-        if not ckpt_file.exists() or not tok_file.exists():
+        if not ckpt_file.exists() or not tok_file.exists() or not cfg_file.exists():
             with tarfile.open(nemo_p, "r:*") as tf:
                 for member in tf.getmembers():
                     if not member.isfile():
@@ -803,9 +1024,82 @@ class RizehHybridFastConformer(BaseSTT):
                     elif name.endswith("_tokenizer.model") or name == "tokenizer.model":
                         with tf.extractfile(member) as src, tok_file.open("wb") as dst:
                             shutil.copyfileobj(src, dst)
+                    elif name == "model_config.yaml":
+                        with tf.extractfile(member) as src, cfg_file.open("wb") as dst:
+                            shutil.copyfileobj(src, dst)
+
+        cfg = yaml.safe_load(cfg_file.read_text(encoding="utf-8")) if cfg_file.exists() else {}
+        d_model = int(cfg.get("encoder", {}).get("d_model", 256))
+        arch_id = "v4_koochik_hybrid" if d_model >= 512 else "v3_rizeh_hybrid"
 
         tokenizer = RizehBilingualTokenizer(tok_file)
-        model = cls(spec=ARCH_REGISTRY["v3_rizeh_hybrid"], tokenizer=tokenizer, num_classes=tokenizer.vocab_size)
+        model = cls(spec=ARCH_REGISTRY[arch_id], tokenizer=tokenizer, num_classes=tokenizer.vocab_size)
         raw_sd = torch.load(ckpt_file, map_location="cpu", weights_only=True)
         model.load_state_dict(raw_sd, strict=True)
         return model.to(device)
+
+
+def expand_rizeh_to_amir(src: RizehHybridFastConformer, dst: "AmirHybrid") -> None:
+    """Copy a 256-d hybrid into the 384-d Amir net.
+
+    Tensors that already match (prediction LSTM, joint output, tokenizer rows) are
+    copied whole. Wider encoder matrices keep the trained slice and set the new
+    channels to zero, so those channels do not change the copied computation until
+    training moves them. LayerNorm scales on the new channels start at 1.
+    """
+    if src.spec.d_model != 256 or dst.spec.d_model != 384:
+        raise ValueError(f"expected 256 -> 384, got {src.spec.d_model} -> {dst.spec.d_model}")
+    if src.blank_idx != dst.blank_idx:
+        raise ValueError(f"blank index differs: {src.blank_idx} vs {dst.blank_idx}")
+    src_sd = src.state_dict()
+    dst_sd = dst.state_dict()
+    expanded: dict[str, torch.Tensor] = {}
+    for key, dest in dst_sd.items():
+        if key not in src_sd:
+            raise KeyError(f"Amir is missing a source tensor for {key}")
+        old = src_sd[key]
+        if old.shape == dest.shape:
+            expanded[key] = old.detach().clone()
+            continue
+        if old.ndim != dest.ndim or any(a > b for a, b in zip(old.shape, dest.shape)):
+            raise RuntimeError(f"cannot expand {key}: {tuple(old.shape)} -> {tuple(dest.shape)}")
+        filled = dest.detach().clone().zero_()
+        if "pointwise_conv1" in key:
+            half_old = old.shape[0] // 2
+            half_new = dest.shape[0] // 2
+            if old.ndim == 1:
+                filled[:half_old] = old[:half_old]
+                filled[half_new : half_new + half_old] = old[half_old:]
+            else:
+                filled[:half_old, : old.shape[1]] = old[:half_old]
+                filled[half_new : half_new + half_old, : old.shape[1]] = old[half_old:]
+        else:
+            slices = tuple(slice(0, n) for n in old.shape)
+            filled[slices] = old
+            if key.endswith(".weight") and ("norm" in key):
+                filled[old.shape[0] :] = 1
+        expanded[key] = filled
+    dst.load_state_dict(expanded, strict=True)
+
+
+class AmirHybrid(RizehHybridFastConformer):
+    """Cache-aware FastConformer-Hybrid (RNN-T + CTC), architecture `amir_hybrid`.
+
+    Wider encoder than `v3_rizeh_hybrid`: 16 layers, d_model 384, 6 heads, vocab 1024.
+    Measured size is 63.7M. The prediction LSTM and joint stay width 640.
+    """
+
+    def __init__(
+        self,
+        spec: ArchSpec | None = None,
+        tokenizer: RizehBilingualTokenizer | None = None,
+        *,
+        num_classes: int | None = None,
+        dropout: float = 0.1,
+    ) -> None:
+        super().__init__(
+            spec=spec or ARCH_REGISTRY["amir_hybrid"],
+            tokenizer=tokenizer,
+            num_classes=num_classes,
+            dropout=dropout,
+        )

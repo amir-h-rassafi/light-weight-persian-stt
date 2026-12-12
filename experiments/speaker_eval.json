@@ -1,0 +1,476 @@
+{
+  "pools": {
+    "tune_speakers": 17,
+    "report_speakers": 18
+  },
+  "phase_a_prescreen": {
+    "campplus.onnx": {
+      "hpf": {
+        "same_mean": 0.5551,
+        "diff_mean": 0.1049,
+        "gap": 0.4502,
+        "eer": 0.0679,
+        "eer_threshold": 0.269,
+        "embed_ms_p95": 33.77
+      },
+      "raw": {
+        "same_mean": 0.5598,
+        "diff_mean": 0.1084,
+        "gap": 0.4514,
+        "eer": 0.0627,
+        "eer_threshold": 0.274,
+        "embed_ms_p95": 33.49
+      }
+    },
+    "wespeaker_en_voxceleb_resnet34_LM.onnx": {
+      "hpf": {
+        "same_mean": 0.5608,
+        "diff_mean": 0.1125,
+        "gap": 0.4483,
+        "eer": 0.0516,
+        "eer_threshold": 0.283,
+        "embed_ms_p95": 61.76
+      },
+      "raw": {
+        "same_mean": 0.5611,
+        "diff_mean": 0.1131,
+        "gap": 0.448,
+        "eer": 0.0456,
+        "eer_threshold": 0.304,
+        "embed_ms_p95": 61.56
+      }
+    },
+    "wespeaker_en_voxceleb_resnet293_LM.onnx": {
+      "hpf": {
+        "same_mean": 0.5737,
+        "diff_mean": 0.0939,
+        "gap": 0.4798,
+        "eer": 0.0354,
+        "eer_threshold": 0.284,
+        "embed_ms_p95": 391.53
+      }
+    },
+    "3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx": {
+      "hpf": {
+        "same_mean": 0.7109,
+        "diff_mean": 0.2206,
+        "gap": 0.4902,
+        "eer": 0.0292,
+        "eer_threshold": 0.432,
+        "embed_ms_p95": 179.6
+      }
+    },
+    "nemo_en_titanet_large.onnx": {
+      "hpf": {
+        "same_mean": 0.5429,
+        "diff_mean": 0.0869,
+        "gap": 0.456,
+        "eer": 0.0785,
+        "eer_threshold": 0.23,
+        "embed_ms_p95": 82.38
+      },
+      "raw": {
+        "same_mean": 0.5434,
+        "diff_mean": 0.0855,
+        "gap": 0.4579,
+        "eer": 0.079,
+        "eer_threshold": 0.226,
+        "embed_ms_p95": 73.64
+      }
+    }
+  },
+  "phase_b_candidates": [
+    "wespeaker_en_voxceleb_resnet34_LM.onnx",
+    "campplus.onnx"
+  ],
+  "phase_b_top10": [
+    {
+      "config": {
+        "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+        "frontend": "hpf",
+        "threshold": 0.3,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 1.92,
+        "min_speaker_sec": 0.96,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.7022,
+      "overall": {
+        "speaker_accuracy": 0.7055,
+        "count_error": 0.9333,
+        "false_new_speakers": 0.0667,
+        "missed_speakers": 1.0,
+        "turn_accuracy": 0.7947,
+        "return_recall": 0.875,
+        "switch_latency_ms": 1556.3867,
+        "embed_ms_p95": 38.96
+      },
+      "k1_false": 0.0
+    },
+    {
+      "config": {
+        "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+        "frontend": "hpf",
+        "threshold": 0.34,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 1.92,
+        "min_speaker_sec": 0.96,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.7017,
+      "overall": {
+        "speaker_accuracy": 0.7084,
+        "count_error": 0.7333,
+        "false_new_speakers": 0.1333,
+        "missed_speakers": 0.7333,
+        "turn_accuracy": 0.8042,
+        "return_recall": 0.8528,
+        "switch_latency_ms": 1628.4867,
+        "embed_ms_p95": 39.15
+      },
+      "k1_false": 0.0
+    },
+    {
+      "config": {
+        "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+        "frontend": "hpf",
+        "threshold": 0.38,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 1.92,
+        "min_speaker_sec": 0.96,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.7003,
+      "overall": {
+        "speaker_accuracy": 0.7136,
+        "count_error": 0.6,
+        "false_new_speakers": 0.2667,
+        "missed_speakers": 0.4667,
+        "turn_accuracy": 0.7931,
+        "return_recall": 0.8344,
+        "switch_latency_ms": 1652.82,
+        "embed_ms_p95": 39.15
+      },
+      "k1_false": 0.0
+    },
+    {
+      "config": {
+        "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+        "frontend": "hpf",
+        "threshold": 0.42,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 1.92,
+        "min_speaker_sec": 0.96,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.6854,
+      "overall": {
+        "speaker_accuracy": 0.7054,
+        "count_error": 0.6,
+        "false_new_speakers": 0.4,
+        "missed_speakers": 0.4,
+        "turn_accuracy": 0.7968,
+        "return_recall": 0.8389,
+        "switch_latency_ms": 1646.1067,
+        "embed_ms_p95": 39.15
+      },
+      "k1_false": 0.0
+    },
+    {
+      "config": {
+        "model": "campplus.onnx",
+        "frontend": "hpf",
+        "threshold": 0.34,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 1.92,
+        "min_speaker_sec": 0.96,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.6839,
+      "overall": {
+        "speaker_accuracy": 0.6972,
+        "count_error": 0.8,
+        "false_new_speakers": 0.2667,
+        "missed_speakers": 0.7333,
+        "turn_accuracy": 0.7918,
+        "return_recall": 0.83,
+        "switch_latency_ms": 1572.0333,
+        "embed_ms_p95": 25.27
+      },
+      "k1_false": 0.0
+    },
+    {
+      "config": {
+        "model": "campplus.onnx",
+        "frontend": "hpf",
+        "threshold": 0.3,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 1.92,
+        "min_speaker_sec": 0.96,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.6807,
+      "overall": {
+        "speaker_accuracy": 0.6874,
+        "count_error": 1.1333,
+        "false_new_speakers": 0.1333,
+        "missed_speakers": 1.2,
+        "turn_accuracy": 0.7542,
+        "return_recall": 0.8544,
+        "switch_latency_ms": 1558.7067,
+        "embed_ms_p95": 25.19
+      },
+      "k1_false": 0.0
+    },
+    {
+      "config": {
+        "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+        "frontend": "hpf",
+        "threshold": 0.46,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 1.92,
+        "min_speaker_sec": 0.96,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.6603,
+      "overall": {
+        "speaker_accuracy": 0.6936,
+        "count_error": 0.8,
+        "false_new_speakers": 0.6667,
+        "missed_speakers": 0.4,
+        "turn_accuracy": 0.7791,
+        "return_recall": 0.7989,
+        "switch_latency_ms": 1649.2133,
+        "embed_ms_p95": 39.13
+      },
+      "k1_false": 0.0
+    },
+    {
+      "config": {
+        "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+        "frontend": "hpf",
+        "threshold": 0.3,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 2.24,
+        "min_speaker_sec": 1.28,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.6439,
+      "overall": {
+        "speaker_accuracy": 0.6472,
+        "count_error": 1.0667,
+        "false_new_speakers": 0.0667,
+        "missed_speakers": 1.1333,
+        "turn_accuracy": 0.6891,
+        "return_recall": 0.7972,
+        "switch_latency_ms": 1707.7467,
+        "embed_ms_p95": 45.36
+      },
+      "k1_false": 0.0
+    },
+    {
+      "config": {
+        "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+        "frontend": "hpf",
+        "threshold": 0.34,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 2.24,
+        "min_speaker_sec": 1.28,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.6366,
+      "overall": {
+        "speaker_accuracy": 0.6466,
+        "count_error": 0.8667,
+        "false_new_speakers": 0.2,
+        "missed_speakers": 0.8667,
+        "turn_accuracy": 0.7069,
+        "return_recall": 0.7706,
+        "switch_latency_ms": 1747.4867,
+        "embed_ms_p95": 45.42
+      },
+      "k1_false": 0.0
+    },
+    {
+      "config": {
+        "model": "campplus.onnx",
+        "frontend": "hpf",
+        "threshold": 0.3,
+        "new_speaker_margin": 0.06,
+        "speaker_window_sec": 2.24,
+        "min_speaker_sec": 1.28,
+        "confirm_chunks": 1,
+        "new_speaker_confirm_chunks": 2
+      },
+      "objective": 0.6364,
+      "overall": {
+        "speaker_accuracy": 0.6397,
+        "count_error": 1.2667,
+        "false_new_speakers": 0.0667,
+        "missed_speakers": 1.3333,
+        "turn_accuracy": 0.6714,
+        "return_recall": 0.7878,
+        "switch_latency_ms": 1627.9933,
+        "embed_ms_p95": 27.05
+      },
+      "k1_false": 0.0
+    }
+  ],
+  "selected_config": {
+    "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+    "frontend": "hpf",
+    "threshold": 0.3,
+    "new_speaker_margin": 0.06,
+    "speaker_window_sec": 1.92,
+    "min_speaker_sec": 0.96,
+    "confirm_chunks": 1,
+    "new_speaker_confirm_chunks": 2
+  },
+  "report_baseline": {
+    "config": {
+      "model": "campplus.onnx",
+      "frontend": "full",
+      "threshold": 0.44,
+      "new_speaker_margin": 0.08,
+      "speaker_window_sec": 2.88,
+      "min_speaker_sec": 1.6,
+      "confirm_chunks": 2,
+      "new_speaker_confirm_chunks": 3
+    },
+    "overall": {
+      "speaker_accuracy": 0.5436,
+      "count_error": 1.6,
+      "false_new_speakers": 0.0,
+      "missed_speakers": 1.9333,
+      "turn_accuracy": 0.5212,
+      "return_recall": 0.5996,
+      "switch_latency_ms": 1384.6267,
+      "embed_ms_p95": 34.12
+    },
+    "by_k": {
+      "K=1": {
+        "speaker_accuracy": 1.0,
+        "count_error": 0.0,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 0.0,
+        "turn_accuracy": 0.9722,
+        "return_recall": 1.0,
+        "switch_latency_ms": 0.0
+      },
+      "K=2": {
+        "speaker_accuracy": 0.5211,
+        "count_error": 0.0,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 0.0,
+        "turn_accuracy": 0.5,
+        "return_recall": 0.7667,
+        "switch_latency_ms": 1922.9333
+      },
+      "K=4": {
+        "speaker_accuracy": 0.4063,
+        "count_error": 0.0,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 0.3333,
+        "turn_accuracy": 0.3056,
+        "return_recall": 0.3869,
+        "switch_latency_ms": 2492.1333
+      },
+      "K=8": {
+        "speaker_accuracy": 0.4187,
+        "count_error": 2.6667,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 3.0,
+        "turn_accuracy": 0.4762,
+        "return_recall": 0.5,
+        "switch_latency_ms": 969.5
+      },
+      "K=12": {
+        "speaker_accuracy": 0.3719,
+        "count_error": 5.3333,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 6.3333,
+        "turn_accuracy": 0.3518,
+        "return_recall": 0.3444,
+        "switch_latency_ms": 1538.5667
+      }
+    }
+  },
+  "report_tuned": {
+    "config": {
+      "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+      "frontend": "hpf",
+      "threshold": 0.3,
+      "new_speaker_margin": 0.06,
+      "speaker_window_sec": 1.92,
+      "min_speaker_sec": 0.96,
+      "confirm_chunks": 1,
+      "new_speaker_confirm_chunks": 2
+    },
+    "overall": {
+      "speaker_accuracy": 0.7028,
+      "count_error": 0.9333,
+      "false_new_speakers": 0.0,
+      "missed_speakers": 0.9333,
+      "turn_accuracy": 0.7828,
+      "return_recall": 0.9139,
+      "switch_latency_ms": 1573.36,
+      "embed_ms_p95": 48.54
+    },
+    "by_k": {
+      "K=1": {
+        "speaker_accuracy": 1.0,
+        "count_error": 0.0,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 0.0,
+        "turn_accuracy": 1.0,
+        "return_recall": 1.0,
+        "switch_latency_ms": 0.0
+      },
+      "K=2": {
+        "speaker_accuracy": 0.6617,
+        "count_error": 0.0,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 0.0,
+        "turn_accuracy": 0.75,
+        "return_recall": 0.8333,
+        "switch_latency_ms": 1943.0333
+      },
+      "K=4": {
+        "speaker_accuracy": 0.7018,
+        "count_error": 0.0,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 0.0,
+        "turn_accuracy": 0.8333,
+        "return_recall": 0.9583,
+        "switch_latency_ms": 1828.1667
+      },
+      "K=8": {
+        "speaker_accuracy": 0.6075,
+        "count_error": 1.6667,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 1.6667,
+        "turn_accuracy": 0.7381,
+        "return_recall": 0.8889,
+        "switch_latency_ms": 2007.0
+      },
+      "K=12": {
+        "speaker_accuracy": 0.5429,
+        "count_error": 3.0,
+        "false_new_speakers": 0.0,
+        "missed_speakers": 3.0,
+        "turn_accuracy": 0.5926,
+        "return_recall": 0.8889,
+        "switch_latency_ms": 2088.6
+      }
+    }
+  }
+}

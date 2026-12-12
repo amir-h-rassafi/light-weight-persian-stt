@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from torch.utils.tensorboard import SummaryWriter
 
 from persian_stt.data.tokenizer import BilingualCTCTokenizer
 from persian_stt.models.fastconformer import FastConformerCTC
@@ -145,6 +144,8 @@ def train_loop(
 
     out_dir = Path(cfg.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    from torch.utils.tensorboard import SummaryWriter
+
     writer = SummaryWriter(log_dir=str(out_dir / "tb"))
     metrics_file = (out_dir / "metrics.jsonl").open("a", encoding="utf-8")
 

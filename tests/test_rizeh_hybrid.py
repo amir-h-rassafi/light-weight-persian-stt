@@ -158,3 +158,50 @@ def test_rizeh_stage_trainer_decreases_loss_on_tiny_batch(tmp_path: Path) -> Non
     )
     assert summary["steps"] == 4
     assert summary["final_loss"] > 0.0
+
+
+def test_cached_forward_chunk_matches_full_utterance_encode_and_greedy() -> None:
+    torch.manual_seed(7)
+    model = build_model("v3_rizeh_hybrid").eval()
+    wav = 0.05 * torch.randn(32000 + 640)  # ~2.04 s, non-aligned tail
+    wav_len = torch.tensor([wav.numel()], dtype=torch.long)
+
+    with torch.inference_mode():
+        full_enc, full_len = model.encode_waveforms(
+            wav.unsqueeze(0), wav_len, augment=False, att_context_size=[70, 1]
+        )
+        t_full = int(full_len[0])
+        full_greed = model.decode_greedy(wav.unsqueeze(0), wav_len, att_context_size=[70, 1])[0]
+
+        # Direct encoder forward_chunk parity against full-utterance encoder
+        mel, mel_len = model.preprocessor.featurizer(wav.unsqueeze(0), wav_len, augment=False)
+        x_pre, pre_len = model.encoder.pre_encode(mel, mel_len)
+        caches = None
+        chunks = []
+        for s in range(0, int(pre_len[0]), 2):
+            c_out, caches = model.encoder.forward_chunk(x_pre[:, s : min(s + 2, int(pre_len[0]))], caches=caches)
+            chunks.append(c_out)
+        chunked_enc = torch.cat(chunks, dim=1)
+        torch.testing.assert_close(chunked_enc[:, :t_full], full_enc[:, :t_full], atol=1e-4, rtol=1e-4)
+
+    # Full stream_step (160 ms = 2560 samples) + finish_stream matches greedy [70, 1]
+    state = None
+    for ch in wav.split(2560):
+        _, state = model.stream_step(ch, state)
+    stream_text, _ = model.finish_stream(state)
+    assert stream_text == full_greed
+
+    # Slow-speaker 240 ms (chunk_frames=3) and 560 ms [70, 6] (chunk_frames=7) modes
+    with torch.inference_mode():
+        greed_70_6 = model.decode_greedy(wav.unsqueeze(0), wav_len, att_context_size=[70, 6])[0]
+    st_3 = None
+    for ch in wav.split(2560):
+        _, st_3 = model.stream_step(ch, st_3, chunk_frames=3)
+    txt_3, _ = model.stream_step(torch.empty(0), st_3, final=True, chunk_frames=3)
+    assert isinstance(txt_3, str)
+
+    st_7 = None
+    for ch in wav.split(2560):
+        _, st_7 = model.stream_step(ch, st_7, chunk_frames=7)
+    txt_7, _ = model.stream_step(torch.empty(0), st_7, final=True, chunk_frames=7)
+    assert txt_7 == greed_70_6

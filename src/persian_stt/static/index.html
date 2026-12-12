@@ -3,335 +3,1184 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Lightweight Persian STT — Live Prototype</title>
+  <title>Persian STT Studio — Live Architecture, Spectrum &amp; Filter</title>
   <style>
-    :root { color-scheme: dark; --bg: #0f1117; --card: #181b24; --border: #2a3040; --text: #eef1f7; --muted: #9aa3b2; --accent: #3b82f6; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 980px; margin: 20px auto; padding: 0 16px; }
-    h1 { font-size: 1.35rem; margin: 0 0 6px; }
-    .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 14px; }
-    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
-    button { border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; }
+    :root {
+      color-scheme: dark;
+      --bg: #0b0e14;
+      --panel: #131823;
+      --panel-alt: #0f131c;
+      --border: #232b3b;
+      --text: #eef2f9;
+      --muted: #8b95a8;
+      --accent: #3b82f6;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --cyan: #22d3ee;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      font-family: "Inter", "Vazirmatn", system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .shell {
+      max-width: 1540px;
+      height: 100dvh;
+      margin: 0 auto;
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+    header.topbar {
+      flex-shrink: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      margin-right: 2px;
+    }
+    .brand h1 { font-size: 0.96rem; margin: 0; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+    .brand span { font-size: 0.70rem; color: var(--muted); white-space: nowrap; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    button {
+      border: 1px solid transparent; border-radius: 7px; padding: 5px 10px;
+      font-size: 0.77rem; font-weight: 600; cursor: pointer; transition: opacity 120ms ease; white-space: nowrap;
+    }
+    button:hover:not(:disabled) { filter: brightness(1.08); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     #startBtn { background: #16a34a; color: #fff; }
     #stopBtn { background: #dc2626; color: #fff; }
-    #resetBtn { background: #334155; color: #fff; }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-    .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 999px; background: #1e293b; border: 1px solid var(--border); }
-    .meter-wrap { width: 100px; height: 10px; background: #0b0d12; border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
-    #meter { height: 100%; width: 0%; background: #22c55e; transition: width 80ms linear; }
-    details.dsp-lab { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
-    details.dsp-lab summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--text); user-select: none; }
-    .viz-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
-    @media (max-width: 720px) { .viz-grid { grid-template-columns: 1fr; } }
-    .viz-card { background: #0b0e14; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
-    .viz-title { font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 5px; }
-    canvas.viz { width: 100%; height: 128px; display: block; border-radius: 4px; background: #05070b; image-rendering: pixelated; }
-    .legend { font-size: 0.72rem; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
-    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
-    #transcript { display: flex; flex-direction: column; gap: 10px; min-height: 240px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-    .turn { padding: 10px 12px; border-radius: 8px; background: #11141c; border-right: 4px solid var(--accent); }
-    .turn-head { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
-    .turn-text { font-size: 1.05rem; line-height: 1.6; direction: rtl; text-align: right; }
+    #resetBtn, #copyBtn, #autoScrollBtn, #backendToggleBtn, #connectBackendBtn {
+      background: #1e293b; color: var(--text); border-color: var(--border);
+    }
+    .backend-box { display: flex; align-items: center; gap: 5px; }
+    .backend-box input {
+      background: #0d121b; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 8px; font-size: 0.74rem; width: 190px;
+    }
+    .select-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .select-group label {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    select {
+      background: #0d121b; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 7px; font-size: 0.75rem; color: var(--text); cursor: pointer; max-width: 195px;
+    }
+    .status-group { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+    .pill {
+      font-size: 0.72rem; padding: 3px 8px; border-radius: 999px;
+      background: #0d131f; border: 1px solid var(--border); color: var(--text); white-space: nowrap;
+    }
+    .pill.ok { border-color: #166534; color: #86efac; }
+    .pill.warn { border-color: #92400e; color: #fcd34d; }
+    .meter-wrap {
+      width: 72px; height: 8px; background: #07090e; border-radius: 99px;
+      overflow: hidden; border: 1px solid var(--border); flex-shrink: 0;
+    }
+    #meter { height: 100%; width: 0%; background: var(--green); transition: width 40ms linear; }
+    .studio-grid {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.18fr);
+      gap: 8px;
+    }
+    .left-col {
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    #dspLabCol {
+      min-height: 0;
+      overflow: hidden;
+      display: grid;
+      grid-template-rows: minmax(0, 1.05fr) minmax(0, 0.72fr) minmax(0, 1.23fr);
+      gap: 8px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px;
+      min-height: 0; overflow: hidden;
+    }
+    .card-head {
+      flex-shrink: 0;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
+      font-size: 0.79rem; font-weight: 600; color: var(--text);
+    }
+    .card-sub { font-size: 0.70rem; color: var(--muted); font-weight: 400; }
+    .spk-pills { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .spk-chip {
+      font-size: 0.70rem; padding: 2px 7px; border-radius: 999px; background: #0f172a;
+      border: 1px solid var(--border); cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .spk-chip:hover { border-color: #64748b; }
+    .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    canvas.panel-canvas {
+      width: 100%; height: 0; flex: 1 1 0%; min-height: 0;
+      display: block; border-radius: 7px; background: #05070b; border: 1px solid #1b2230;
+    }
+    svg.arch-svg {
+      width: 100%; height: 0; flex: 1 1 0%; min-height: 0;
+      display: block; border-radius: 7px; background: #060910; border: 1px solid #1b2230;
+    }
+    #transcriptFeed {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 4px;
+    }
+    .turn {
+      padding: 9px 11px; border-radius: 8px; background: var(--panel-alt);
+      border: 1px solid var(--border); border-right: 4px solid var(--accent);
+    }
+    .turn.partial { border-style: dashed; border-right-style: solid; background: #101827; }
+    .turn-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 0.72rem; color: var(--muted); margin-bottom: 4px;
+    }
+    .turn-spk { font-weight: 700; cursor: pointer; padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,0.04); }
+    .turn-spk:hover { background: rgba(255,255,255,0.1); }
+    .turn-text {
+      font-size: 1.05rem; line-height: 1.72; direction: rtl; text-align: right;
+      unicode-bidi: plaintext; word-break: break-word;
+    }
+    .turn-text bdi {
+      direction: ltr; unicode-bidi: isolate; font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 0.95em; padding: 0 3px; border-radius: 4px; background: rgba(59, 130, 246, 0.14); color: #bfdbfe;
+    }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.69rem; color: var(--muted); align-items: center; }
+    .legend span { display: inline-flex; align-items: center; gap: 4px; }
+    .wf-grid {
+      flex: 1; min-height: 0;
+      display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 5px;
+    }
+    .wf-row {
+      min-height: 0; display: flex; flex-direction: column; gap: 2px;
+    }
+    .wf-label {
+      flex-shrink: 0;
+      display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--muted);
+    }
+    .colorbar {
+      flex-shrink: 0; height: 5px; border-radius: 3px;
+      background: linear-gradient(90deg, #060910 0%, #1d4ed8 15%, #06b6d4 40%, #f59e0b 70%, #f43f5e 100%);
+      border: 1px solid #1e293b;
+    }
+    .hidden { display: none !important; }
+    @media (max-width: 960px) {
+      html, body { height: auto; overflow: auto; }
+      .shell { height: auto; overflow: visible; }
+      .studio-grid { grid-template-columns: 1fr; overflow: visible; }
+      #dspLabCol { grid-template-rows: auto; overflow: visible; }
+      #transcriptFeed { min-height: 260px; max-height: 420px; }
+      canvas.panel-canvas { height: auto; flex: none; }
+      svg.arch-svg { height: auto; flex: none; }
+    }
   </style>
 </head>
 <body>
-  <h1>Lightweight Persian STT (<code>fa-IR + en</code>) — Live Denoised Stream</h1>
-  <p class="sub">320 ms anti-aliased chunks → 85 Hz–7.6 kHz IIR + Wiener DSP → Silero VAD → parallel Streaming STT + 2.88 s CAM++ speaker tracker.</p>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Persian STT Studio</h1>
+        <span>fa-IR + en</span>
+      </div>
 
-  <div class="bar">
-    <button id="startBtn">Start Microphone</button>
-    <button id="stopBtn" disabled>Stop</button>
-    <button id="resetBtn">Reset Speakers</button>
-    <div class="meter-wrap" title="Denoised mic RMS"><div id="meter"></div></div>
-    <span id="connBadge" class="badge">Disconnected</span>
-    <span id="spkBadge" class="badge">Speaker: —</span>
-    <span id="cntBadge" class="badge">Speakers: 0 / 20</span>
-    <span id="dspBadge" class="badge">DSP: —</span>
-  </div>
-
-  <details class="dsp-lab" open>
-    <summary>Live 2D Signal &amp; Active DSP Filter Lab (0–8 kHz)</summary>
-    <div class="viz-grid">
-      <div class="viz-card">
-        <div class="viz-title"><span>1. 2D Input Signal X(t, f) [-85..0 dB]</span><span>Raw Mic</span></div>
-        <canvas id="raw2d" class="viz" width="160" height="64"></canvas>
-      </div>
-      <div class="viz-card">
-        <div class="viz-title"><span>2. 2D Active Filter Mask H(t, f) [-36..0 dB]</span><span>IIR × Wiener</span></div>
-        <canvas id="filt2d" class="viz" width="160" height="64"></canvas>
-      </div>
-      <div class="viz-card">
-        <div class="viz-title"><span>3. 2D Filtered Clean Output Y(t, f)</span><span>To STT + CAM++</span></div>
-        <canvas id="clean2d" class="viz" width="160" height="64"></canvas>
-      </div>
-      <div class="viz-card">
-        <div class="viz-title">
-          <span>4. 1D Bode Transfer &amp; Waveform Scope</span>
-          <span class="legend">
-            <span><i class="dot" style="background:#94a3b8"></i>Raw</span>
-            <span><i class="dot" style="background:#f59e0b"></i>Noise PSD</span>
-            <span><i class="dot" style="background:#22d3ee"></i>Filter Gain</span>
-            <span><i class="dot" style="background:#22c55e"></i>Clean Wave</span>
-          </span>
+      <div class="controls">
+        <button id="startBtn">Start Mic</button>
+        <button id="stopBtn" disabled>Stop</button>
+        <button id="resetBtn">Reset</button>
+        <button id="backendToggleBtn" title="Configure remote backend / Hugging Face Space URL">⚙ Backend</button>
+        <div id="backendBox" class="backend-box hidden">
+          <input id="backendUrlInput" type="url" placeholder="https://user-space.hf.space" />
+          <button id="connectBackendBtn">Connect</button>
         </div>
-        <canvas id="scope1d" class="viz" width="320" height="128" style="image-rendering:auto;"></canvas>
+      </div>
+
+      <div class="select-group">
+        <label>STT
+          <select id="modelSelect" title="Streaming STT Model"></select>
+        </label>
+        <label>Spk
+          <select id="spkModelSelect" title="Speaker Embedding Model"></select>
+        </label>
+        <label>DSP
+          <select id="frontendSelect" title="STT Input Filter">
+            <option value="hpf">HPF 85Hz–6.4kHz</option>
+            <option value="raw">Raw Mic</option>
+            <option value="full">Full Wiener+AGC</option>
+          </select>
+        </label>
+        <label>Pace
+          <select id="paceSelect" title="Streaming Chunk Pace">
+            <option value="fast_160ms">Fast (160ms)</option>
+            <option value="slow_240ms">Slow (240ms)</option>
+            <option value="accurate_560ms">Accurate (560ms)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="status-group">
+        <div class="meter-wrap" title="Denoised VAD signal level"><div id="meter"></div></div>
+        <span id="connBadge" class="pill">Ready</span>
+        <span id="latBadge" class="pill">Proc: —</span>
+        <span id="snrBadge" class="pill">SNR: —</span>
+        <span id="spkBadge" class="pill">Speaker: —</span>
+      </div>
+    </header>
+
+    <div class="studio-grid">
+      <!-- Left: Scrollable Live Transcript -->
+      <div class="left-col">
+        <div class="card" style="flex:1;">
+          <div class="card-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+              <span>Live Transcript</span>
+              <div id="spkPills" class="spk-pills"></div>
+            </div>
+            <div style="display:flex;gap:5px;align-items:center;">
+              <button id="autoScrollBtn" style="padding:3px 8px;font-size:0.70rem;">Auto-Scroll: ON</button>
+              <button id="copyBtn" style="padding:3px 8px;font-size:0.70rem;">Copy</button>
+            </div>
+          </div>
+          <div id="transcriptFeed">
+            <div class="card-sub">Press <b>Start Mic</b> and speak in Persian or mixed Persian + English. Click any speaker chip to rename.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: 3 Live Signal & Architecture Panels (Viewport-Locked) -->
+      <div id="dspLabCol">
+        <div class="card">
+          <div class="card-head">
+            <span>Live Pipeline Architecture</span>
+            <span class="card-sub" id="archLivePill">Idle preview</span>
+          </div>
+          <svg id="archSvg" class="arch-svg" viewBox="0 0 640 282" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span>Spectrum Analyzer (0–8 kHz)</span>
+            <div class="legend">
+              <span><i class="dot" style="background:#94a3b8"></i>Mic In</span>
+              <span><i class="dot" style="background:#22c55e"></i>Cleaned</span>
+              <span><i class="dot" style="background:#f59e0b"></i>Noise Floor</span>
+              <span><i class="dot" style="background:#22d3ee"></i>Filter |H(f)|</span>
+            </div>
+          </div>
+          <canvas id="spec1d" class="panel-canvas" width="580" height="112"></canvas>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span>2D Signal &amp; Filter Waterfalls (0–8 kHz)</span>
+            <span class="card-sub">50 fps 20 ms pre-AGC • 0 → 36 dB cut</span>
+          </div>
+          <div class="wf-grid">
+            <div class="wf-row">
+              <div class="wf-label"><span>1. Raw Mic Input</span><span>-85 .. 0 dB</span></div>
+              <canvas id="raw2d" class="panel-canvas" width="320" height="56"></canvas>
+            </div>
+            <div class="wf-row">
+              <div class="wf-label"><span>2. Cleaned Output (pre-AGC)</span><span>-85 .. 0 dB</span></div>
+              <canvas id="clean2d" class="panel-canvas" width="320" height="56"></canvas>
+            </div>
+            <div class="wf-row">
+              <div class="wf-label"><span>3. What the Filter Removed (dB Cut)</span><span>0 → 36 dB cut</span></div>
+              <canvas id="filt2d" class="panel-canvas" width="320" height="56"></canvas>
+              <div class="colorbar"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
-  </details>
-
-  <div id="transcript"><div class="sub">Press <b>Start Microphone</b> and speak in Persian or mixed Persian/English.</div></div>
+  </div>
 
   <script>
     const TARGET_SR = 16000;
-    const CHUNK_SAMPLES = 5120; // 320 ms @ 16 kHz
-    const COLORS = ["#3b82f6", "#22c55e", "#f59e0b", "#ec4899", "#a855f7", "#14b8a6", "#f97316", "#06b6d4"];
+    const CHUNK_SAMPLES = 2560; // 160 ms @ 16 kHz
+    const COLORS = ["#3b82f6", "#22c55e", "#f59e0b", "#ec4899", "#a855f7", "#14b8a6", "#f97316", "#06b6d4", "#eab308", "#84cc16"];
 
-    const startBtn = document.getElementById("startBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    const resetBtn = document.getElementById("resetBtn");
-    const meter = document.getElementById("meter");
-    const connBadge = document.getElementById("connBadge");
-    const spkBadge = document.getElementById("spkBadge");
-    const cntBadge = document.getElementById("cntBadge");
-    const dspBadge = document.getElementById("dspBadge");
-    const transcript = document.getElementById("transcript");
+    const PREVIEW_CATALOG = {
+      available_models: [
+        { id: "koochik_v4", label: "Koochik v4 Fine-Tuned", params: "114.8M", backend: "koochik_v4", arch_summary: "17L FastConformer-Hybrid • d=512 h=8 • 1280 BPE", device: "CUDA BF16" },
+        { id: "koochik_base", label: "Shenava Koochik 0.9 Base", params: "114.8M", backend: "koochik_base", arch_summary: "17L FastConformer-Hybrid • d=512 h=8 • 1024 BPE", device: "CUDA BF16" },
+        { id: "zipformer_v1_6", label: "Rizeh v1.6 Zipformer INT4", params: "45 MB", backend: "zipformer", arch_summary: "Multi-scale Zipformer2 Transducer • ONNX INT4", device: "CPU INT4" },
+        { id: "rizeh_base", label: "Shenava Rizeh 0.9 Base", params: "31.6M", backend: "rizeh_base", arch_summary: "17L FastConformer-Hybrid • d=256 h=4 • 1024 BPE", device: "CUDA BF16" },
+      ],
+      available_speaker_models: [
+        { id: "wespeaker_en_voxceleb_resnet34_LM.onnx", label: "WeSpeaker ResNet34-LM", threshold: 0.30, arch_summary: "256-d ResNet34 • VoxCeleb LM (~49 ms)" },
+        { id: "campplus.onnx", label: "3D-Speaker CAM++", threshold: 0.34, arch_summary: "512-d Context-Aware TDNN (~30 ms)" },
+        { id: "nemo_en_titanet_large.onnx", label: "NeMo TitaNet-Large", threshold: 0.28, arch_summary: "192-d Depthwise MegaBlock (~75 ms)" },
+      ],
+      available_paces: [
+        { id: "fast_160ms", label: "Fast (160ms [70,1])", chunk_ms: 160, silence_end_ms: 1280, win_ms: 2880 },
+        { id: "slow_240ms", label: "Slow (240ms [70,2])", chunk_ms: 240, silence_end_ms: 1920, win_ms: 3520 },
+        { id: "accurate_560ms", label: "Accurate (560ms [70,6])", chunk_ms: 560, silence_end_ms: 2400, win_ms: 4000 },
+      ],
+    };
 
-    const rawCtx = document.getElementById("raw2d").getContext("2d");
-    const filtCtx = document.getElementById("filt2d").getContext("2d");
-    const cleanCtx = document.getElementById("clean2d").getContext("2d");
-    const scopeCtx = document.getElementById("scope1d").getContext("2d");
+    const el = (id) => document.getElementById(id);
+    const startBtn = el("startBtn");
+    const stopBtn = el("stopBtn");
+    const resetBtn = el("resetBtn");
+    const autoScrollBtn = el("autoScrollBtn");
+    const copyBtn = el("copyBtn");
+    const backendToggleBtn = el("backendToggleBtn");
+    const backendBox = el("backendBox");
+    const backendUrlInput = el("backendUrlInput");
+    const connectBackendBtn = el("connectBackendBtn");
+    const modelSelect = el("modelSelect");
+    const spkModelSelect = el("spkModelSelect");
+    const frontendSelect = el("frontendSelect");
+    const paceSelect = el("paceSelect");
+    const archLivePill = el("archLivePill");
+    const archSvg = el("archSvg");
+    const connBadge = el("connBadge");
+    const latBadge = el("latBadge");
+    const snrBadge = el("snrBadge");
+    const spkBadge = el("spkBadge");
+    const spkPills = el("spkPills");
+    const meter = el("meter");
+    const feed = el("transcriptFeed");
 
-    let ws = null, audioCtx = null, stream = null, processor = null;
-    let pending = [], activeTurnEl = null, activeSpeaker = null;
+    const specCtx = el("spec1d").getContext("2d");
+    const raw2dCtx = el("raw2d").getContext("2d");
+    const clean2dCtx = el("clean2d").getContext("2d");
+    const filt2dCtx = el("filt2d").getContext("2d");
 
-    function downsample(input, inRate) {
-      if (inRate === TARGET_SR) return input;
-      const ratio = inRate / TARGET_SR;
-      const outLen = Math.floor(input.length / ratio);
-      const out = new Float32Array(outLen);
-      for (let i = 0; i < outLen; i++) {
-        const s = Math.floor(i * ratio);
-        const e = Math.max(s + 1, Math.min(input.length, Math.floor((i + 1) * ratio)));
-        let acc = 0.0;
-        for (let j = s; j < e; j++) acc += input[j];
-        out[i] = acc / (e - s);
+    let ws = null;
+    let audioCtx = null;
+    let stream = null;
+    let captureNode = null;
+    let analyser = null;
+    let freqBuf = null;
+    let rafId = null;
+
+    let backendOnline = false;
+    let catalog = { ...PREVIEW_CATALOG };
+    let activeThreshold = 0.30;
+    let currentSttModel = "koochik_v4";
+    let speakerNames = {};
+    let knownSpeakers = new Set();
+    let turnsData = [];
+    let activeTurn = null;
+    let autoScroll = true;
+    let liveStats = { state: "idle", procMs: null, snrDb: null, spkCount: 0, maxSpk: 20 };
+
+    let serverFrameQueue = [];
+    let lastServerClean64 = new Float32Array(64).fill(-85);
+    let lastServerNoise64 = new Float32Array(64).fill(-85);
+    let lastServerGain64 = new Float32Array(64).fill(0);
+    let lastServerFrameMs = performance.now();
+    let lastServerRawMs = 0;
+    let wfCarryMs = 0;
+
+    function resolveBackendBase() {
+      const qs = new URLSearchParams(window.location.search).get("backend");
+      const saved = localStorage.getItem("persian_stt_backend");
+      const raw = (backendUrlInput.value || qs || saved || "").trim().replace(/\/+$/, "");
+      if (raw) return raw;
+      if (location.hostname.endsWith("github.io")) return "";
+      return location.origin;
+    }
+
+    function wsEndpointFromBase(base) {
+      if (!base) return "";
+      if (base.startsWith("https://")) return `wss://${base.slice(8)}/ws/live`;
+      if (base.startsWith("http://")) return `ws://${base.slice(7)}/ws/live`;
+      return `${location.protocol === "https:" ? "wss:" : "ws:"}//${base}/ws/live`;
+    }
+
+    function spkColor(id) {
+      const m = /(\d+)/.exec(id || "");
+      const idx = m ? Math.max(0, Number(m[1]) - 1) : 0;
+      return COLORS[idx % COLORS.length];
+    }
+
+    function displaySpk(id) {
+      if (!id || id === "Speaker …") return "Detecting voice…";
+      return speakerNames[id] || id;
+    }
+
+    function escHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function formatBidiHtml(text) {
+      if (!text) return '<span style="color:var(--muted)">…</span>';
+      const re = /([A-Za-z][A-Za-z0-9._:/+-]*(?:\s+[A-Za-z0-9._:/+-]+)*)/g;
+      let out = "";
+      let last = 0;
+      for (const m of text.matchAll(re)) {
+        out += escHtml(text.slice(last, m.index));
+        out += `<bdi dir="ltr">${escHtml(m[0])}</bdi>`;
+        last = m.index + m[0].length;
       }
+      out += escHtml(text.slice(last));
       return out;
     }
 
-    function toInt16Buffer(floatSamples) {
-      const buf = new ArrayBuffer(floatSamples.length * 2);
-      const view = new DataView(buf);
-      for (let i = 0; i < floatSamples.length; i++) {
-        const s = Math.max(-1, Math.min(1, floatSamples[i]));
-        view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    function renderArchitectureSvg() {
+      const sttId = modelSelect.value || currentSttModel;
+      const spkId = spkModelSelect.value || "wespeaker_en_voxceleb_resnet34_LM.onnx";
+      const fe = frontendSelect.value || "hpf";
+      const paceId = paceSelect.value || "fast_160ms";
+
+      const sttMeta = (catalog.available_models || []).find((m) => m.id === sttId) || {
+        label: sttId, params: "—", arch_summary: "Streaming STT", device: "AUTO",
+      };
+      const spkMeta = (catalog.available_speaker_models || []).find((s) => s.id === spkId) || {
+        label: spkId, threshold: activeThreshold, arch_summary: "ONNX Speaker Embedder",
+      };
+      const paceMeta = {
+        fast_160ms: { chunkMs: 160, ctx: "[70,1]", win: "2.88 s", pause: "1.28 s" },
+        slow_240ms: { chunkMs: 240, ctx: "[70,2]", win: "3.52 s", pause: "1.92 s" },
+        accurate_560ms: { chunkMs: 560, ctx: "[70,6]", win: "4.00 s", pause: "2.40 s" },
+      }[paceId] || { chunkMs: 160, ctx: "[70,1]", win: "2.88 s", pause: "1.28 s" };
+
+      const feLabel = fe === "raw" ? "Raw Mic (0 dB)" : (fe === "hpf" ? "Band 85Hz–6.4kHz" : "Full Wiener+AGC");
+      const feColor = fe === "hpf" ? "#22c55e" : (fe === "raw" ? "#38bdf8" : "#f59e0b");
+      const speechStroke = liveStats.state === "speech" ? "#22c55e" : (liveStats.state === "silence" ? "#475569" : "#3b82f6");
+      const thrVal = Number(spkMeta.threshold || activeThreshold || 0.30).toFixed(2);
+      const sttCtxLabel = sttMeta.backend === "zipformer" ? "CPU Stateful Zipformer" : `forward_chunk ${paceMeta.chunkMs}ms ${paceMeta.ctx}`;
+      const backendTag = backendOnline ? "CONNECTED" : "PREVIEW";
+
+      archLivePill.textContent = liveStats.procMs !== null
+        ? `${liveStats.state.toUpperCase()} • ${liveStats.procMs.toFixed(0)} ms • ${backendTag}`
+        : `${paceMeta.chunkMs} ms • ${backendTag}`;
+
+      archSvg.innerHTML = `
+        <defs>
+          <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#22c55e"/>
+          </marker>
+          <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="${feColor}"/>
+          </marker>
+          <marker id="arrP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#a855f7"/>
+          </marker>
+        </defs>
+
+        <!-- Browser Node -->
+        <rect x="10" y="16" width="136" height="248" rx="10" fill="#0d1320" stroke="${speechStroke}" stroke-width="1.8"/>
+        <text x="20" y="37" fill="#93c5fd" font-size="11" font-weight="700">1. Browser Mic</text>
+        <text x="20" y="54" fill="#cbd5e1" font-size="9.5">AudioWorkletNode</text>
+        <text x="20" y="68" fill="#8b95a8" font-size="9">16 kHz PCM16 • 160 ms</text>
+        <text x="20" y="82" fill="#8b95a8" font-size="9">Anti-lag ≤ 10 KB queue</text>
+        <rect x="18" y="96" width="120" height="44" rx="6" fill="#080c14" stroke="#223047"/>
+        <text x="25" y="114" fill="#22d3ee" font-size="9.5" font-weight="600">60 fps Client FFT</text>
+        <text x="25" y="128" fill="#8b95a8" font-size="8.5">AnalyserNode(1024)</text>
+        <text x="20" y="248" fill="#64748b" font-size="8.5">WebSocket PCM16 + JSON</text>
+
+        <!-- Arrows Browser -> DSP -->
+        <line x1="146" y1="140" x2="176" y2="140" stroke="#22c55e" stroke-width="2" marker-end="url(#arrG)"/>
+
+        <!-- DSP + VAD Split Node -->
+        <rect x="178" y="16" width="146" height="248" rx="10" fill="#0d1320" stroke="#1e293b" stroke-width="1.5"/>
+        <text x="188" y="37" fill="#6ee7b7" font-size="11" font-weight="700">2. Decoupled DSP</text>
+        <rect x="186" y="48" width="130" height="54" rx="6" fill="#0a1612" stroke="${feColor}" stroke-width="1.5"/>
+        <text x="193" y="65" fill="#e2e8f0" font-size="9.5" font-weight="600">STT: ${escHtml(feLabel)}</text>
+        <text x="193" y="80" fill="#94a3b8" font-size="8.5">Phase-clean formants</text>
+        <text x="193" y="93" fill="${feColor}" font-size="8.5">Active route highlighted</text>
+
+        <rect x="186" y="112" width="130" height="60" rx="6" fill="#13100a" stroke="#f59e0b" stroke-width="1.2"/>
+        <text x="193" y="129" fill="#fcd34d" font-size="9.5" font-weight="600">Full Wiener + AGC</text>
+        <text x="193" y="143" fill="#cbd5e1" font-size="8.5">Silero VAD Anti-Click</text>
+        <text x="193" y="157" fill="#94a3b8" font-size="8.5">+ 20 ms Pre-AGC Viz</text>
+
+        <rect x="186" y="182" width="130" height="52" rx="6" fill="#120e1c" stroke="#a855f7" stroke-width="1.2"/>
+        <text x="193" y="199" fill="#d8b4fe" font-size="9.5" font-weight="600">Speaker Feed: HPF</text>
+        <text x="193" y="213" fill="#cbd5e1" font-size="8.5">85Hz–6.4kHz (no Wiener)</text>
+        <text x="193" y="226" fill="#94a3b8" font-size="8.5">Voice timbre preserved</text>
+
+        <text x="188" y="252" fill="#8b95a8" font-size="8.5">State: ${escHtml(liveStats.state.toUpperCase())} ${liveStats.snrDb !== null ? `• SNR ${liveStats.snrDb.toFixed(1)} dB` : ""}</text>
+
+        <!-- Wires DSP -> STT & Speaker -->
+        <line x1="324" y1="75" x2="354" y2="75" stroke="${feColor}" stroke-width="2.2" marker-end="url(#arrB)"/>
+        <line x1="324" y1="208" x2="354" y2="208" stroke="#a855f7" stroke-width="2" marker-end="url(#arrP)"/>
+
+        <!-- 3A. STT Branch -->
+        <rect x="356" y="16" width="176" height="118" rx="10" fill="#0d1526" stroke="#3b82f6" stroke-width="1.6"/>
+        <text x="366" y="36" fill="#93c5fd" font-size="11" font-weight="700">3A. Streaming STT</text>
+        <text x="366" y="53" fill="#ffffff" font-size="10" font-weight="600">${escHtml(sttMeta.label)} (${escHtml(sttMeta.params || "")})</text>
+        <text x="366" y="69" fill="#cbd5e1" font-size="8.5">${escHtml(sttMeta.arch_summary || "")}</text>
+        <text x="366" y="85" fill="#22d3ee" font-size="9">${escHtml(sttCtxLabel)}</text>
+        <text x="366" y="101" fill="#94a3b8" font-size="8.5">Device: ${escHtml(sttMeta.device || "AUTO")} • ${escHtml(sttMeta.license || "Apache-2.0")}</text>
+        <text x="366" y="119" fill="#86efac" font-size="8.5">Preroll: 320 ms • End pause: ${paceMeta.pause}</text>
+
+        <!-- 3B. Speaker Branch -->
+        <rect x="356" y="146" width="176" height="118" rx="10" fill="#151022" stroke="#a855f7" stroke-width="1.6"/>
+        <text x="366" y="166" fill="#d8b4fe" font-size="11" font-weight="700">3B. Speaker Tracker</text>
+        <text x="366" y="183" fill="#ffffff" font-size="10" font-weight="600">${escHtml(spkMeta.label)}</text>
+        <text x="366" y="199" fill="#cbd5e1" font-size="8.5">${escHtml(spkMeta.arch_summary || "")}</text>
+        <text x="366" y="215" fill="#e9d5ff" font-size="9">Window: ${paceMeta.win} • Thr ≥ ${thrVal}</text>
+        <text x="366" y="231" fill="#94a3b8" font-size="8.5">Anchor + 5 Prototypes + EMA (max 20)</text>
+        <text x="366" y="249" fill="#f9a8d4" font-size="8.5">Active clusters: ${liveStats.spkCount} / ${liveStats.maxSpk}</text>
+
+        <!-- Output Join -->
+        <line x1="532" y1="75" x2="556" y2="128" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arrB)"/>
+        <line x1="532" y1="208" x2="556" y2="152" stroke="#a855f7" stroke-width="1.8" marker-end="url(#arrP)"/>
+
+        <rect x="558" y="74" width="72" height="132" rx="10" fill="#0c1814" stroke="#22c55e" stroke-width="1.5"/>
+        <text x="594" y="110" text-anchor="middle" fill="#86efac" font-size="10" font-weight="700">Live</text>
+        <text x="594" y="126" text-anchor="middle" fill="#e2e8f0" font-size="9">RTL fa-IR</text>
+        <text x="594" y="140" text-anchor="middle" fill="#bfdbfe" font-size="9">+ LTR en</text>
+        <text x="594" y="158" text-anchor="middle" fill="#d8b4fe" font-size="8.5">Speaker ID</text>
+        <text x="594" y="176" text-anchor="middle" fill="#22d3ee" font-size="8.5">50fps Viz</text>
+      `;
+    }
+
+    function populateDropdowns() {
+      const prevStt = modelSelect.value || currentSttModel;
+      const prevSpk = spkModelSelect.value;
+      const prevPace = paceSelect.value || "fast_160ms";
+
+      modelSelect.innerHTML = "";
+      for (const m of catalog.available_models || []) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.params ? `${m.label} (${m.params})` : m.label;
+        modelSelect.appendChild(opt);
       }
-      return buf;
+      if ([...modelSelect.options].some((o) => o.value === prevStt)) modelSelect.value = prevStt;
+
+      spkModelSelect.innerHTML = "";
+      for (const s of catalog.available_speaker_models || []) {
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = s.label;
+        spkModelSelect.appendChild(opt);
+      }
+      if (prevSpk && [...spkModelSelect.options].some((o) => o.value === prevSpk)) spkModelSelect.value = prevSpk;
+
+      paceSelect.innerHTML = "";
+      for (const p of catalog.available_paces || []) {
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        opt.textContent = p.label;
+        paceSelect.appendChild(opt);
+      }
+      if ([...paceSelect.options].some((o) => o.value === prevPace)) paceSelect.value = prevPace;
     }
 
-    function specColor(db) {
-      const t = Math.max(0, Math.min(1, (db + 85) / 70));
-      const r = Math.round(Math.min(255, Math.max(0, 280 * t - 25)));
-      const g = Math.round(Math.min(255, Math.max(0, 290 * (t - 0.32))));
-      const b = Math.round(t < 0.5 ? 60 + 280 * t : 200 * (1.2 - t));
-      return `rgb(${r},${g},${b})`;
+    function renameSpeaker(rawId) {
+      if (!rawId || rawId === "Speaker …") return;
+      const cur = speakerNames[rawId] || rawId;
+      const next = window.prompt(`Rename ${rawId}:`, cur);
+      if (next && next.trim()) {
+        speakerNames[rawId] = next.trim();
+        renderSpeakerPills();
+        for (const item of turnsData) item.spkSpan.textContent = displaySpk(item.speakerId);
+        if (activeTurn) activeTurn.spkSpan.textContent = displaySpk(activeTurn.speakerId);
+      }
     }
 
-    function filterColor(db) {
-      const t = Math.max(0, Math.min(1, (db + 36) / 36));
-      const r = Math.round(12 + 40 * t);
-      const g = Math.round(25 + 205 * t);
-      const b = Math.round(45 + 190 * Math.sqrt(t));
-      return `rgb(${r},${g},${b})`;
+    function renderSpeakerPills() {
+      spkPills.innerHTML = "";
+      for (const spkId of knownSpeakers) {
+        const chip = document.createElement("span");
+        chip.className = "spk-chip";
+        chip.title = `Click to rename ${spkId}`;
+        chip.innerHTML = `<i class="dot" style="background:${spkColor(spkId)}"></i>${escHtml(displaySpk(spkId))}`;
+        chip.onclick = () => renameSpeaker(spkId);
+        spkPills.appendChild(chip);
+      }
     }
 
-    function pushWaterfallColumn(ctx, values, colorFn) {
-      const w = ctx.canvas.width, h = ctx.canvas.height;
+    function scrollFeedToBottom() {
+      if (autoScroll) feed.scrollTop = feed.scrollHeight;
+    }
+
+    feed.addEventListener("scroll", () => {
+      const dist = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+      autoScroll = dist <= 48;
+      autoScrollBtn.textContent = autoScroll ? "Auto-Scroll: ON" : "Auto-Scroll: PAUSED";
+    });
+
+    autoScrollBtn.onclick = () => {
+      autoScroll = !autoScroll;
+      autoScrollBtn.textContent = autoScroll ? "Auto-Scroll: ON" : "Auto-Scroll: PAUSED";
+      scrollFeedToBottom();
+    };
+
+    function setTurnContent(nodeObj, speakerId, text, similarity, isPartial) {
+      nodeObj.speakerId = speakerId;
+      nodeObj.rawText = text || "";
+      nodeObj.el.style.borderRightColor = spkColor(speakerId);
+      nodeObj.el.className = isPartial ? "turn partial" : "turn";
+      nodeObj.spkSpan.textContent = displaySpk(speakerId);
+      nodeObj.spkSpan.style.color = spkColor(speakerId);
+      nodeObj.metaSpan.textContent =
+        `${isPartial ? "live" : "final"} • sim=${Number(similarity || 0).toFixed(2)} • ${currentSttModel}`;
+      nodeObj.textEl.innerHTML = formatBidiHtml(text);
+      scrollFeedToBottom();
+    }
+
+    function createTurnCard(speakerId) {
+      if (feed.firstElementChild && feed.firstElementChild.classList.contains("card-sub")) {
+        feed.innerHTML = "";
+      }
+      const elCard = document.createElement("div");
+      elCard.className = "turn partial";
+      const head = document.createElement("div");
+      head.className = "turn-head";
+      const spkSpan = document.createElement("span");
+      spkSpan.className = "turn-spk";
+      const metaSpan = document.createElement("span");
+      const textEl = document.createElement("div");
+      textEl.className = "turn-text";
+      head.append(spkSpan, metaSpan);
+      elCard.append(head, textEl);
+      feed.appendChild(elCard);
+      scrollFeedToBottom();
+      const obj = { el: elCard, spkSpan, metaSpan, textEl, speakerId, rawText: "" };
+      spkSpan.onclick = () => renameSpeaker(obj.speakerId);
+      return obj;
+    }
+
+    function heatRgb(t) {
+      t = Math.max(0, Math.min(1, t));
+      const stops = [
+        [0.0, 5, 8, 16],
+        [0.25, 29, 78, 216],
+        [0.55, 6, 182, 212],
+        [0.80, 245, 158, 11],
+        [1.0, 254, 240, 138],
+      ];
+      for (let i = 1; i < stops.length; i++) {
+        if (t <= stops[i][0]) {
+          const [t0, r0, g0, b0] = stops[i - 1];
+          const [t1, r1, g1, b1] = stops[i];
+          const u = (t - t0) / (t1 - t0);
+          return `rgb(${(r0 + u * (r1 - r0)) | 0},${(g0 + u * (g1 - g0)) | 0},${(b0 + u * (b1 - b0)) | 0})`;
+        }
+      }
+      return "rgb(254,240,138)";
+    }
+
+    function cutRgb(removedDb) {
+      const t = Math.max(0, Math.min(1, removedDb / 36));
+      const stops = [
+        [0.00, 6, 9, 16],
+        [0.15, 29, 78, 216],
+        [0.40, 6, 182, 212],
+        [0.70, 245, 158, 11],
+        [1.00, 244, 63, 94],
+      ];
+      for (let i = 1; i < stops.length; i++) {
+        if (t <= stops[i][0]) {
+          const [t0, r0, g0, b0] = stops[i - 1];
+          const [t1, r1, g1, b1] = stops[i];
+          const u = (t - t0) / (t1 - t0);
+          return `rgb(${(r0 + u * (r1 - r0)) | 0},${(g0 + u * (g1 - g0)) | 0},${(b0 + u * (b1 - b0)) | 0})`;
+        }
+      }
+      return "rgb(244,63,94)";
+    }
+
+    function pushWaterfallCol(ctx, values, colorFn) {
+      const w = ctx.canvas.width;
+      const h = ctx.canvas.height;
       ctx.drawImage(ctx.canvas, 1, 0, w - 1, h, 0, 0, w - 1, h);
-      const n = Math.min(h, values.length);
-      for (let bin = 0; bin < n; bin++) {
-        ctx.fillStyle = colorFn(values[bin]);
-        ctx.fillRect(w - 1, h - 1 - bin, 1, 1);
+      const n = values.length;
+      const rowH = h / n;
+      for (let b = 0; b < n; b++) {
+        ctx.fillStyle = colorFn(values[b]);
+        ctx.fillRect(w - 1, h - (b + 1) * rowH, 1, Math.ceil(rowH));
       }
     }
 
-    function drawScope1D(viz) {
-      const w = scopeCtx.canvas.width, h = scopeCtx.canvas.height;
-      scopeCtx.fillStyle = "#05070b";
-      scopeCtx.fillRect(0, 0, w, h);
+    function sampleAnalyser8k(outArr) {
+      if (!analyser || !audioCtx) return false;
+      if (!freqBuf || freqBuf.length !== analyser.frequencyBinCount) {
+        freqBuf = new Float32Array(analyser.frequencyBinCount);
+      }
+      analyser.getFloatFrequencyData(freqBuf);
+      const nyqClient = audioCtx.sampleRate / 2;
+      const bins = freqBuf.length;
+      for (let i = 0; i < 64; i++) {
+        const hz = ((i + 0.5) / 64) * 8000;
+        const idx = Math.min(bins - 1, Math.max(0, Math.round((hz / nyqClient) * (bins - 1))));
+        outArr[i] = Math.max(-85, Math.min(0, freqBuf[idx] + 10));
+      }
+      return true;
+    }
 
-      const plotCurve = (arr, minV, maxV, color, dashed = false) => {
-        if (!arr || arr.length < 2) return;
-        scopeCtx.save();
-        scopeCtx.strokeStyle = color;
-        scopeCtx.lineWidth = 1.4;
-        if (dashed) scopeCtx.setLineDash([4, 3]);
-        scopeCtx.beginPath();
-        for (let i = 0; i < arr.length; i++) {
-          const x = (i / (arr.length - 1)) * w;
-          const norm = Math.max(0, Math.min(1, (arr[i] - minV) / (maxV - minV)));
-          const y = h - 4 - norm * (h - 10);
-          if (i === 0) scopeCtx.moveTo(x, y); else scopeCtx.lineTo(x, y);
+    function drawSpectrum1D(rawClient64) {
+      const w = specCtx.canvas.width;
+      const h = specCtx.canvas.height;
+      const padL = 32, padB = 18, padT = 8, padR = 8;
+      const pw = w - padL - padR;
+      const ph = h - padT - padB;
+      specCtx.fillStyle = "#05070b";
+      specCtx.fillRect(0, 0, w, h);
+
+      specCtx.strokeStyle = "#172030";
+      specCtx.fillStyle = "#7c8aa0";
+      specCtx.font = "10px ui-monospace, monospace";
+      specCtx.lineWidth = 1;
+      for (const db of [0, -20, -40, -60, -80]) {
+        const y = padT + ((-db) / 85) * ph;
+        specCtx.beginPath(); specCtx.moveTo(padL, y); specCtx.lineTo(w - padR, y); specCtx.stroke();
+        specCtx.fillText(String(db), 2, y + 3);
+      }
+      for (const khz of [0, 2, 4, 6, 8]) {
+        const x = padL + (khz / 8) * pw;
+        specCtx.beginPath(); specCtx.moveTo(x, padT); specCtx.lineTo(x, padT + ph); specCtx.stroke();
+        specCtx.fillText(`${khz}k`, Math.min(w - 18, x - 4), h - 4);
+      }
+
+      const xFor = (i) => padL + (i / 63) * pw;
+      const yDb = (db) => padT + (Math.max(0, Math.min(85, -db)) / 85) * ph;
+
+      if (rawClient64) {
+        specCtx.fillStyle = "rgba(239, 68, 68, 0.16)";
+        specCtx.beginPath();
+        for (let i = 0; i < 64; i++) {
+          const yTop = yDb(Math.max(rawClient64[i], lastServerClean64[i]));
+          if (i === 0) specCtx.moveTo(xFor(i), yTop); else specCtx.lineTo(xFor(i), yTop);
         }
-        scopeCtx.stroke();
-        scopeCtx.restore();
+        for (let i = 63; i >= 0; i--) specCtx.lineTo(xFor(i), yDb(lastServerClean64[i]));
+        specCtx.closePath();
+        specCtx.fill();
+      }
+
+      const drawCurve = (vals, color, lw = 1.6, dash = []) => {
+        specCtx.save();
+        specCtx.strokeStyle = color;
+        specCtx.lineWidth = lw;
+        specCtx.setLineDash(dash);
+        specCtx.beginPath();
+        for (let i = 0; i < vals.length; i++) {
+          const y = yDb(vals[i]);
+          if (i === 0) specCtx.moveTo(xFor(i), y); else specCtx.lineTo(xFor(i), y);
+        }
+        specCtx.stroke();
+        specCtx.restore();
       };
 
-      // Top/full overlay: 0-8 kHz spectra & active Bode filter response
-      plotCurve(viz.raw_spec_db, -85, 0, "#64748b");
-      plotCurve(viz.noise_db, -85, 0, "#f59e0b", true);
-      plotCurve(viz.biquad_db, -36, 2, "#3b82f6", true);
-      plotCurve(viz.filter_gain_db, -36, 2, "#22d3ee");
+      if (rawClient64) drawCurve(rawClient64, "#94a3b8", 1.3);
+      drawCurve(lastServerNoise64, "#f59e0b", 1.3, [4, 3]);
+      drawCurve(lastServerClean64, "#22c55e", 1.8);
 
-      // Overlaid 1D time-domain waveforms centered near bottom half
-      const plotWave = (arr, color) => {
-        if (!arr || arr.length < 2) return;
-        scopeCtx.strokeStyle = color;
-        scopeCtx.lineWidth = 1.2;
-        scopeCtx.beginPath();
-        for (let i = 0; i < arr.length; i++) {
-          const x = (i / (arr.length - 1)) * w;
-          const y = h * 0.72 - Math.max(-0.45, Math.min(0.45, arr[i])) * (h * 0.55);
-          if (i === 0) scopeCtx.moveTo(x, y); else scopeCtx.lineTo(x, y);
+      specCtx.strokeStyle = "#22d3ee";
+      specCtx.lineWidth = 1.7;
+      specCtx.beginPath();
+      for (let i = 0; i < 64; i++) {
+        const y = padT + (Math.max(0, Math.min(36, -lastServerGain64[i])) / 36) * ph * 0.72;
+        if (i === 0) specCtx.moveTo(xFor(i), y); else specCtx.lineTo(xFor(i), y);
+      }
+      specCtx.stroke();
+    }
+
+    function renderLoop(now) {
+      const raw64 = new Float32Array(64);
+      const hasMic = sampleAnalyser8k(raw64);
+
+      const dt = Math.min(80, now - lastServerFrameMs);
+      lastServerFrameMs = now;
+      wfCarryMs += dt;
+      while (serverFrameQueue.length > 0 && (wfCarryMs >= 20 || serverFrameQueue.length > 10)) {
+        const f = serverFrameQueue.shift();
+        wfCarryMs = Math.max(0, wfCarryMs - 20);
+        if (f.raw_spec_db) {
+          lastServerRawMs = now;
+          pushWaterfallCol(raw2dCtx, f.raw_spec_db, (db) => heatRgb((db + 85) / 85));
         }
-        scopeCtx.stroke();
-      };
-      plotWave(viz.raw_wave, "rgba(148,163,184,0.45)");
-      plotWave(viz.clean_wave, "#22c55e");
-    }
-
-    function renderViz(viz) {
-      if (!viz) return;
-      if (viz.raw_spec_db) pushWaterfallColumn(rawCtx, viz.raw_spec_db, specColor);
-      if (viz.filter_gain_db) pushWaterfallColumn(filtCtx, viz.filter_gain_db, filterColor);
-      if (viz.clean_spec_db) pushWaterfallColumn(cleanCtx, viz.clean_spec_db, specColor);
-      drawScope1D(viz);
-    }
-
-    function speakerColor(speakerId) {
-      const num = parseInt(speakerId.replace(/\D/g, ""), 10) || 1;
-      return COLORS[(num - 1) % COLORS.length];
-    }
-
-    function setRtlMixedText(el, text) {
-      el.textContent = "";
-      const re = /[A-Za-z0-9]+(?:[._:/'+-][A-Za-z0-9]+)*/g;
-      let last = 0, m;
-      while ((m = re.exec(text)) !== null) {
-        if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
-        const bdi = document.createElement("bdi");
-        bdi.dir = "ltr";
-        bdi.textContent = m[0];
-        el.appendChild(bdi);
-        last = re.lastIndex;
+        if (f.clean_spec_db) pushWaterfallCol(clean2dCtx, f.clean_spec_db, (db) => heatRgb((db + 85) / 85));
+        const rem = f.removed_db || (f.filter_gain_db ? f.filter_gain_db.map((g) => Math.max(0, -g)) : null);
+        if (rem) pushWaterfallCol(filt2dCtx, rem, (db) => cutRgb(db));
       }
-      if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+      if (hasMic && (!lastServerRawMs || now - lastServerRawMs > 400)) {
+        pushWaterfallCol(raw2dCtx, raw64, (db) => heatRgb((db + 85) / 85));
+      }
+
+      drawSpectrum1D(hasMic ? raw64 : null);
+      if (analyser) {
+        rafId = requestAnimationFrame(renderLoop);
+      } else {
+        rafId = null;
+      }
     }
 
-    function setTurnHeader(el, spk, tag, sim) {
-      const head = el.querySelector(".turn-head");
-      head.textContent = "";
-      const left = document.createElement("span");
-      const bold = document.createElement("b");
-      bold.textContent = spk;
-      left.appendChild(bold);
-      left.appendChild(document.createTextNode(` • ${tag}`));
-      const right = document.createElement("span");
-      right.textContent = `sim=${sim.toFixed(2)}`;
-      head.appendChild(left);
-      head.appendChild(right);
+    function applySnapshot(d) {
+      if (Array.isArray(d.available_models)) catalog.available_models = d.available_models;
+      if (Array.isArray(d.available_speaker_models)) catalog.available_speaker_models = d.available_speaker_models;
+      if (Array.isArray(d.available_paces)) catalog.available_paces = d.available_paces;
+      populateDropdowns();
+
+      if (d.stt_model_id) {
+        modelSelect.value = d.stt_model_id;
+        currentSttModel = d.stt_model_id;
+      }
+      if (d.speaker_model_id) spkModelSelect.value = d.speaker_model_id;
+      if (d.stt_frontend) frontendSelect.value = d.stt_frontend;
+      if (d.pace_preset) paceSelect.value = d.pace_preset;
+      if (typeof d.speaker_threshold === "number") activeThreshold = d.speaker_threshold;
+      renderArchitectureSvg();
     }
 
-    function renderEvent(ev) {
-      if (ev.viz) renderViz(ev.viz);
-      if (typeof ev.rms === "number") {
-        meter.style.width = Math.min(100, Math.round(ev.rms * 700)) + "%";
-      }
-      if (typeof ev.num_speakers === "number") {
-        cntBadge.textContent = `Speakers: ${ev.num_speakers} / ${ev.max_speakers || 20}`;
-      }
-      if (typeof ev.snr_db === "number") {
-        const ms = typeof ev.chunk_proc_ms === "number" ? ` • ${ev.chunk_proc_ms.toFixed(0)} ms` : "";
-        dspBadge.textContent = `SNR ${ev.snr_db.toFixed(1)} dB${ms}`;
-      }
-      if (ev.type === "silence") return;
-      if (ev.type === "stopped") {
-        activeTurnEl = null;
+    async function loadHealth() {
+      const base = resolveBackendBase();
+      if (!base) {
+        backendOnline = false;
+        backendBox.classList.remove("hidden");
+        populateDropdowns();
+        connBadge.textContent = "Preview only";
+        connBadge.className = "pill warn";
+        renderArchitectureSvg();
         return;
       }
-      if (ev.type === "reset") {
-        transcript.innerHTML = "";
-        activeTurnEl = null;
-        activeSpeaker = null;
+      try {
+        const res = await fetch(`${base}/health`);
+        if (res.ok) {
+          backendOnline = true;
+          connBadge.textContent = "Ready";
+          connBadge.className = "pill ok";
+          applySnapshot(await res.json());
+          return;
+        }
+      } catch (_err) {
+        // Fall back cleanly to offline interactive diagram mode
+      }
+      backendOnline = false;
+      populateDropdowns();
+      connBadge.textContent = "Backend unreachable";
+      connBadge.className = "pill warn";
+      renderArchitectureSvg();
+    }
+
+    async function sendConfig(patch) {
+      renderArchitectureSvg();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        connBadge.textContent = "Switching…";
+        connBadge.className = "pill warn";
+        ws.send(JSON.stringify({ action: "config", ...patch }));
+        return;
+      }
+      const base = resolveBackendBase();
+      if (!base) {
+        applySnapshot({
+          stt_model_id: modelSelect.value,
+          speaker_model_id: spkModelSelect.value,
+          stt_frontend: frontendSelect.value,
+          pace_preset: paceSelect.value,
+        });
+        return;
+      }
+      connBadge.textContent = "Switching…";
+      connBadge.className = "pill warn";
+      try {
+        const res = await fetch(`${base}/api/config`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (res.ok) {
+          backendOnline = true;
+          applySnapshot(await res.json());
+          connBadge.textContent = "Ready";
+          connBadge.className = "pill ok";
+        } else {
+          connBadge.textContent = "Config rejected";
+        }
+      } catch (_err) {
+        backendOnline = false;
+        connBadge.textContent = "Preview mode";
+      }
+    }
+
+    backendToggleBtn.onclick = () => backendBox.classList.toggle("hidden");
+
+    connectBackendBtn.onclick = () => {
+      const val = backendUrlInput.value.trim().replace(/\/+$/, "");
+      if (val) localStorage.setItem("persian_stt_backend", val);
+      else localStorage.removeItem("persian_stt_backend");
+      loadHealth();
+    };
+
+    modelSelect.onchange = () => sendConfig({ stt_model: modelSelect.value });
+    spkModelSelect.onchange = () => sendConfig({ speaker_model: spkModelSelect.value });
+    frontendSelect.onchange = () => sendConfig({ stt_frontend: frontendSelect.value });
+    paceSelect.onchange = () => sendConfig({ pace_preset: paceSelect.value });
+
+    copyBtn.onclick = async () => {
+      const lines = turnsData.map((t) => `[${displaySpk(t.speakerId)}] ${t.rawText}`);
+      if (activeTurn && activeTurn.rawText) lines.push(`[${displaySpk(activeTurn.speakerId)}] ${activeTurn.rawText}`);
+      await navigator.clipboard.writeText(lines.join("\n"));
+      copyBtn.textContent = "Copied!";
+      setTimeout(() => { copyBtn.textContent = "Copy"; }, 1200);
+    };
+
+    function handleServerMsg(msg) {
+      if (msg.type === "config") {
+        applySnapshot(msg);
+        connBadge.textContent = ws && ws.readyState === WebSocket.OPEN ? "Listening" : "Ready";
+        connBadge.className = "pill ok";
+        return;
+      }
+      if (msg.type === "reset") {
+        feed.innerHTML = '<div class="card-sub">Speakers &amp; buffers reset.</div>';
+        turnsData = [];
+        activeTurn = null;
+        knownSpeakers.clear();
+        speakerNames = {};
+        liveStats.spkCount = 0;
+        renderSpeakerPills();
+        renderArchitectureSvg();
         spkBadge.textContent = "Speaker: —";
-        cntBadge.textContent = "Speakers: 0 / 20";
         return;
       }
 
-      const tag = ev.speaker_id === "Speaker unknown"
-        ? "Unknown"
-        : (ev.is_same_speaker ? "Same speaker" : (ev.is_new_speaker ? "New speaker" : "Speaker switched"));
-      spkBadge.textContent = `${ev.speaker_id} • ${tag} (sim=${ev.similarity.toFixed(2)})`;
-
-      if (!activeTurnEl || activeSpeaker !== ev.speaker_id) {
-        if (transcript.querySelector(".sub")) transcript.innerHTML = "";
-        activeTurnEl = document.createElement("div");
-        activeTurnEl.className = "turn";
-        activeTurnEl.style.borderRightColor = speakerColor(ev.speaker_id);
-        activeTurnEl.innerHTML = '<div class="turn-head"></div><div class="turn-text" dir="rtl"></div>';
-        transcript.appendChild(activeTurnEl);
-        activeSpeaker = ev.speaker_id;
+      if (msg.stt_model_id) currentSttModel = msg.stt_model_id;
+      if (typeof msg.speaker_threshold === "number") activeThreshold = msg.speaker_threshold;
+      if (typeof msg.rms === "number") meter.style.width = `${Math.min(100, Math.round(msg.rms * 700))}%`;
+      if (typeof msg.snr_db === "number") {
+        liveStats.snrDb = msg.snr_db;
+        snrBadge.textContent = `SNR: ${msg.snr_db.toFixed(1)} dB`;
       }
-      setTurnHeader(activeTurnEl, ev.speaker_id, tag, ev.similarity);
-      setRtlMixedText(activeTurnEl.querySelector(".turn-text"), ev.text || "");
-      if (ev.type === "final") activeTurnEl = null;
+      if (typeof msg.chunk_proc_ms === "number") {
+        liveStats.procMs = msg.chunk_proc_ms;
+        latBadge.textContent = `Proc: ${msg.chunk_proc_ms.toFixed(0)} / 160 ms`;
+        latBadge.className = msg.chunk_proc_ms > 120 ? "pill warn" : "pill";
+      }
+      if (typeof msg.num_speakers === "number") {
+        liveStats.spkCount = msg.num_speakers;
+        liveStats.maxSpk = msg.max_speakers || 20;
+      }
+
+      if (msg.viz) {
+        if (msg.viz.clean_spec_db) lastServerClean64 = Float32Array.from(msg.viz.clean_spec_db);
+        if (msg.viz.noise_db) lastServerNoise64 = Float32Array.from(msg.viz.noise_db);
+        if (msg.viz.filter_gain_db) lastServerGain64 = Float32Array.from(msg.viz.filter_gain_db);
+        if (Array.isArray(msg.viz.frames) && msg.viz.frames.length > 0) {
+          for (const fr of msg.viz.frames) serverFrameQueue.push(fr);
+          if (serverFrameQueue.length > 24) serverFrameQueue.splice(0, serverFrameQueue.length - 24);
+        } else if (msg.viz.raw_spec_db || msg.viz.clean_spec_db || msg.viz.filter_gain_db) {
+          serverFrameQueue.push({
+            raw_spec_db: msg.viz.raw_spec_db,
+            clean_spec_db: msg.viz.clean_spec_db,
+            filter_gain_db: msg.viz.filter_gain_db,
+          });
+          if (serverFrameQueue.length > 24) serverFrameQueue.splice(0, serverFrameQueue.length - 24);
+        }
+      }
+
+      if (msg.type === "silence") {
+        liveStats.state = "silence";
+        renderArchitectureSvg();
+        return;
+      }
+
+      if (msg.type === "partial" || msg.type === "final") {
+        liveStats.state = "speech";
+        renderArchitectureSvg();
+        const spkId = msg.speaker_id || "Speaker …";
+        spkBadge.textContent = `Speaker: ${displaySpk(spkId)}`;
+        if (spkId !== "Speaker …" && !knownSpeakers.has(spkId)) {
+          knownSpeakers.add(spkId);
+          renderSpeakerPills();
+        }
+        if (!activeTurn) activeTurn = createTurnCard(spkId);
+        setTurnContent(activeTurn, spkId, msg.text, msg.similarity, msg.type === "partial");
+        if (msg.type === "final") {
+          turnsData.push(activeTurn);
+          activeTurn = null;
+        }
+      }
+    }
+
+    async function setupCapture() {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+      });
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: TARGET_SR });
+      const src = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.45;
+      src.connect(analyser);
+
+      const workletSrc = `
+        class PcmChunkProcessor extends AudioWorkletProcessor {
+          constructor(opts) {
+            super();
+            this.inRate = (opts.processorOptions && opts.processorOptions.inRate) || 16000;
+            this.targetRate = 16000;
+            this.chunkSamples = 2560;
+            this.acc = [];
+            this.ratio = this.inRate / this.targetRate;
+          }
+          process(inputs) {
+            const ch = inputs[0] && inputs[0][0];
+            if (!ch || !ch.length) return true;
+            if (this.inRate === this.targetRate) {
+              for (let i = 0; i < ch.length; i++) this.acc.push(ch[i]);
+            } else {
+              const outLen = Math.floor(ch.length / this.ratio);
+              for (let i = 0; i < outLen; i++) {
+                const s = Math.floor(i * this.ratio);
+                const e = Math.max(s + 1, Math.min(ch.length, Math.floor((i + 1) * this.ratio)));
+                let sum = 0.0;
+                for (let j = s; j < e; j++) sum += ch[j];
+                this.acc.push(sum / (e - s));
+              }
+            }
+            while (this.acc.length >= this.chunkSamples) {
+              const slice = this.acc.splice(0, this.chunkSamples);
+              const pcm = new Int16Array(this.chunkSamples);
+              for (let i = 0; i < this.chunkSamples; i++) {
+                const x = Math.max(-1, Math.min(1, slice[i]));
+                pcm[i] = x < 0 ? x * 32768 : x * 32767;
+              }
+              this.port.postMessage(pcm.buffer, [pcm.buffer]);
+            }
+            return true;
+          }
+        }
+        registerProcessor("pcm-chunk-processor", PcmChunkProcessor);
+      `;
+
+      if (audioCtx.audioWorklet && window.AudioWorkletNode) {
+        const blobUrl = URL.createObjectURL(new Blob([workletSrc], { type: "application/javascript" }));
+        await audioCtx.audioWorklet.addModule(blobUrl);
+        URL.revokeObjectURL(blobUrl);
+        captureNode = new AudioWorkletNode(audioCtx, "pcm-chunk-processor", {
+          processorOptions: { inRate: audioCtx.sampleRate },
+        });
+        captureNode.port.onmessage = (ev) => {
+          if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount <= 10240) {
+            ws.send(ev.data);
+          }
+        };
+        src.connect(captureNode);
+      } else {
+        const ratio = audioCtx.sampleRate / TARGET_SR;
+        let pending = [];
+        captureNode = audioCtx.createScriptProcessor(4096, 1, 1);
+        captureNode.onaudioprocess = (ev) => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          const inp = ev.inputBuffer.getChannelData(0);
+          const outLen = Math.floor(inp.length / ratio);
+          for (let i = 0; i < outLen; i++) {
+            const s = Math.floor(i * ratio);
+            const end = Math.max(s + 1, Math.min(inp.length, Math.floor((i + 1) * ratio)));
+            let acc = 0.0;
+            for (let j = s; j < end; j++) acc += inp[j];
+            pending.push(acc / (end - s));
+          }
+          while (pending.length >= CHUNK_SAMPLES) {
+            const pcm = new Int16Array(CHUNK_SAMPLES);
+            for (let i = 0; i < CHUNK_SAMPLES; i++) {
+              const x = Math.max(-1, Math.min(1, pending[i]));
+              pcm[i] = x < 0 ? x * 32768 : x * 32767;
+            }
+            pending = pending.slice(CHUNK_SAMPLES);
+            if (ws.bufferedAmount <= 10240) ws.send(pcm.buffer);
+          }
+        };
+        src.connect(captureNode);
+        captureNode.connect(audioCtx.destination);
+      }
+
+      lastServerFrameMs = performance.now();
+      if (!rafId) rafId = requestAnimationFrame(renderLoop);
     }
 
     startBtn.onclick = async () => {
-      const proto = location.protocol === "https:" ? "wss" : "ws";
-      ws = new WebSocket(`${proto}://${location.host}/ws/live`);
-      ws.onopen = async () => {
-        connBadge.textContent = "Listening";
-        startBtn.disabled = true;
-        stopBtn.disabled = false;
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false }
-        });
-        audioCtx = new AudioContext({ sampleRate: TARGET_SR });
-        const src = audioCtx.createMediaStreamSource(stream);
-        processor = audioCtx.createScriptProcessor(4096, 1, 1);
-        processor.onaudioprocess = (e) => {
-          if (!ws || ws.readyState !== 1) return;
-          const ds = downsample(e.inputBuffer.getChannelData(0), audioCtx.sampleRate);
-          for (let i = 0; i < ds.length; i++) pending.push(ds[i]);
-          while (pending.length >= CHUNK_SAMPLES) {
-            ws.send(toInt16Buffer(pending.splice(0, CHUNK_SAMPLES)));
-          }
-        };
-        src.connect(processor);
-        processor.connect(audioCtx.destination);
+      const wsUrl = wsEndpointFromBase(resolveBackendBase());
+      if (!wsUrl) {
+        backendBox.classList.remove("hidden");
+        connBadge.textContent = "Set backend URL";
+        connBadge.className = "pill warn";
+        return;
+      }
+      startBtn.disabled = true;
+      connBadge.textContent = "Connecting…";
+      connBadge.className = "pill warn";
+      ws = new WebSocket(wsUrl);
+      ws.onmessage = (ev) => handleServerMsg(JSON.parse(ev.data));
+      ws.onclose = () => {
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+        liveStats.state = "idle";
+        renderArchitectureSvg();
+        connBadge.textContent = "Disconnected";
+        connBadge.className = "pill";
       };
-      ws.onmessage = (m) => renderEvent(JSON.parse(m.data));
-      ws.onclose = () => { connBadge.textContent = "Disconnected"; startBtn.disabled = false; stopBtn.disabled = true; };
+      ws.onopen = async () => {
+        try {
+          ws.send(JSON.stringify({
+            action: "config",
+            stt_model: modelSelect.value,
+            speaker_model: spkModelSelect.value,
+            stt_frontend: frontendSelect.value,
+            pace_preset: paceSelect.value,
+          }));
+          await setupCapture();
+          stopBtn.disabled = false;
+          connBadge.textContent = "Listening";
+          connBadge.className = "pill ok";
+        } catch (err) {
+          connBadge.textContent = `Mic error: ${err.message}`;
+          ws.close();
+        }
+      };
     };
 
     stopBtn.onclick = () => {
-      if (processor) processor.disconnect();
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-      if (audioCtx) audioCtx.close();
-      if (ws && ws.readyState === 1) {
-        const activeWs = ws;
-        activeWs.send(JSON.stringify({ action: "finish" }));
-        setTimeout(() => activeWs.close(), 120);
-      } else if (ws) {
-        ws.close();
+      stopBtn.disabled = true;
+      if (captureNode) { captureNode.disconnect(); captureNode = null; }
+      if (analyser) { analyser.disconnect(); analyser = null; }
+      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      if (audioCtx) { audioCtx.close(); audioCtx = null; }
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ action: "finish" }));
+        setTimeout(() => ws && ws.close(), 180);
       }
-      pending = [];
     };
 
     resetBtn.onclick = () => {
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ action: "reset" }));
-      else renderEvent({ type: "reset" });
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ action: "reset" }));
+      } else {
+        handleServerMsg({ type: "reset", max_speakers: 20 });
+      }
     };
+
+    const initialQs = new URLSearchParams(window.location.search).get("backend") || localStorage.getItem("persian_stt_backend") || "";
+    if (initialQs) backendUrlInput.value = initialQs;
+
+    populateDropdowns();
+    loadHealth();
+    drawSpectrum1D(null);
+    renderArchitectureSvg();
   </script>
 </body>
 </html>

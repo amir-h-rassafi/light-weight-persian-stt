@@ -309,3 +309,128 @@ def test_single_speaker_multi_pause_never_increments_speaker() -> None:
         assert len(finals) == 5
         assert all(f["speaker_id"] == "Speaker 1" for f in finals)
         assert finals[-1]["num_speakers"] == 1
+
+
+def test_selectable_stt_and_speaker_models_via_api_and_ws() -> None:
+    class TagSTT(DemoStubSTT):
+        def __init__(self, tag: str) -> None:
+            super().__init__()
+            self.tag = tag
+
+        def stream_step(self, chunk_16k: torch.Tensor, state=None):
+            return f"{self.tag}:{int(state or 0) + chunk_16k.numel()}", int(state or 0) + chunk_16k.numel()
+
+        def finish_stream(self, state: int):
+            return f"{self.tag}:done:{state}", None
+
+    app = create_app(
+        stt_models={
+            "model_a": {
+                "label": "Alpha Model",
+                "params": "30M",
+                "backend": "zipformer",
+                "loader": lambda: TagSTT("ALPHA"),
+            },
+            "model_b": {
+                "label": "Beta Model",
+                "params": "115M",
+                "backend": "koochik",
+                "loader": lambda: TagSTT("BETA"),
+            },
+        },
+        default_stt_model_id="model_a",
+        speaker_models={
+            "spk_1": {"label": "Spk 1", "threshold": 0.45, "loader": lambda: lambda _w: torch.tensor([1.0, 0.0, 0.0, 0.0])},
+            "spk_2": {"label": "Spk 2", "threshold": 0.55, "loader": lambda: lambda _w: torch.tensor([0.0, 1.0, 0.0, 0.0])},
+        },
+        default_speaker_model_id="spk_1",
+        enable_dsp=False,
+    )
+    client = TestClient(app)
+
+    h = client.get("/health", headers={"Origin": "https://amir-h-rassafi.github.io"})
+    assert h.headers.get("access-control-allow-origin") == "*"
+    h_json = h.json()
+    assert h_json["stt_model_id"] == "model_a"
+    assert [m["id"] for m in h_json["available_models"]] == ["model_a", "model_b"]
+    assert "arch_summary" in h_json["available_models"][0]
+    assert h_json["speaker_model_id"] == "spk_1"
+    assert [s["id"] for s in h_json["available_speaker_models"]] == ["spk_1", "spk_2"]
+    assert "arch_summary" in h_json["available_speaker_models"][0]
+
+    static_ui = Path("src/persian_stt/static/index.html").read_text(encoding="utf-8")
+    gh_pages_ui = Path("docs/demo/index.html").read_text(encoding="utf-8")
+    assert static_ui == gh_pages_ui
+
+    bad = client.post("/api/config", json={"stt_model": "missing"})
+    assert bad.status_code == 400
+
+    cfg = client.post(
+        "/api/config",
+        json={"stt_model": "model_b", "speaker_model": "spk_2", "pace_preset": "slow_240ms"},
+    ).json()
+    assert cfg["stt_model_id"] == "model_b"
+    assert cfg["speaker_model_id"] == "spk_2"
+    assert cfg["speaker_threshold"] == 0.55
+    assert cfg["pace_preset"] == "slow_240ms"
+    assert cfg["stt_chunk_ms"] == 240
+
+    with client.websocket_connect("/ws/live") as ws:
+        ws.send_bytes(_tone_pcm16(180.0))
+        ev1 = ws.receive_json()
+        assert ev1["type"] == "partial"
+        assert ev1["stt_model_id"] == "model_b"
+        assert ev1["pace_preset"] == "slow_240ms"
+        assert ev1["text"].startswith("BETA:")
+
+        ws.send_json(
+            {
+                "action": "config",
+                "stt_model": "model_a",
+                "speaker_model": "spk_1",
+                "pace_preset": "accurate_560ms",
+            }
+        )
+        fin = ws.receive_json()
+        assert fin["type"] == "final"
+        assert fin["text"].startswith("BETA:done")
+        ack = ws.receive_json()
+        assert ack["type"] == "config"
+        assert ack["stt_model_id"] == "model_a"
+        assert ack["speaker_model_id"] == "spk_1"
+        assert ack["pace_preset"] == "accurate_560ms"
+        assert ack["stt_chunk_ms"] == 560
+
+        ws.send_bytes(_tone_pcm16(180.0))
+        ev2 = ws.receive_json()
+        assert ev2["type"] == "partial"
+        assert ev2["stt_model_id"] == "model_a"
+        assert ev2["text"].startswith("ALPHA:")
+
+
+@pytest.mark.skipif(
+    not Path("checkpoints/speaker/silero_vad.onnx").exists()
+    or not Path("/home/amir/Downloads/SampleDeepMine/wav").exists(),
+    reason="Silero VAD ONNX or SampleDeepMine audio not available",
+)
+def test_silero_vad_rejects_short_key_clicks_and_high_freq_tones() -> None:
+    vad = SileroVoiceActivity("checkpoints/speaker/silero_vad.onnx")
+    sr = 16000
+    t = torch.arange(2560, dtype=torch.float32) / sr
+
+    # 15 ms impulsive key click surrounded by silence must NOT trigger speech onset
+    click = torch.zeros(2560, dtype=torch.float32)
+    click[400:640] = 0.65 * torch.sin(2.0 * torch.pi * 1200.0 * t[:240])
+    assert vad(click) is False
+
+    # Sustained 6.8 kHz high-frequency cymbal/tone must NOT trigger speech onset
+    vad.reset()
+    hf_tone = 0.35 * torch.sin(2.0 * torch.pi * 6800.0 * t)
+    assert vad(hf_tone) is False
+
+    # Real Persian speech must pass cleanly
+    vad.reset()
+    wav_p = next(sorted(Path("/home/amir/Downloads/SampleDeepMine/wav/R000237").rglob("*.wav")).__iter__())
+    data, _ = sf.read(wav_p, dtype="float32")
+    real_speech = torch.from_numpy(data).float()
+    assert any(vad(real_speech[i : i + 2560]) for i in range(0, real_speech.numel() - 2560, 2560))

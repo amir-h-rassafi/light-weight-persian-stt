@@ -56,3 +56,11 @@ The probe requests at most 30 minutes on an L40S with a 15-minute CPU preparatio
 - **`fa-IR` WER / CER:** Standard & normalized Persian Word / Character Error Rate.
 - **`fa+en` CS-WER:** Code-switching WER on mixed Persian-English sentences (plus English keyword recall).
 - **Chunk / RTF:** `160 ms` streaming chunk compute time and Real-Time Factor (`< 1.0` = faster than real time).
+
+## v4.0-koochik-hybrid
+- **Base & script:** [`modal_koochik_train.py`](../modal_koochik_train.py) fine-tuned `Reza2kn/Shenava-Koochik-0.9` (**114.8M**, 17L FastConformer-Hybrid RNN-T + CTC, Apache-2.0) with a 1280-token bilingual SentencePiece expansion (`+256` English pieces from `Perle-ai/ASR_Code_Switch` + LibriSpeech) on a Modal L40S (`$0.5574`, `846.24 s`: 600 stage-1 joint/head steps + 1800 stage-2 encoder+decoder steps).
+- **Verified results ([`v4_koochik_modal_report.json`](../experiments/v4_koochik_modal_report.json), [`v4_koochik_eval.json`](../experiments/v4_koochik_eval.json)):**
+  - Modal `fa_dev`: WER dropped `13.43% → 11.70%` (`-1.73 pp`).
+  - Streaming (`chunk=560 ms [70,6]`): FLEURS-100 WER `12.78%` (CER `4.97%`), Common Voice fa-100 WER `17.40%` (improved from `19.50%` base), `perle_100` CS-WER `34.30%`.
+  - Streaming (`chunk=160 ms [70,1]`): FLEURS-100 WER `13.38%`, Common Voice fa-100 WER `19.31%`; cache-aware `forward_chunk` runs at `16.82 ms` mean (`21.52 ms` p95, RTF `0.1078`) on CUDA BF16 and `51.45 ms` (`59.19 ms` p95, RTF `0.3297`) on CPU.
+- **Limitation / v4.1 fix:** `en_term_recall` remained `0.0%` on `perle_100` because newly added English joint output biases initialized near `-1.932` vs `-0.074` for Persian with a small English pool (`128` EN + `170` CS clips), causing English words to decode phonetically in Persian script. Next v4.1 run must zero-initialize/equalize expanded English biases and add large LibriSpeech EN coverage.

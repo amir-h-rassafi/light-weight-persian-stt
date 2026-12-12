@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from datasets import Audio, load_dataset
 from huggingface_hub import HfFileSystem
 
 from persian_stt.data.audio import decode_audio_16k, is_valid_utterance
@@ -179,6 +178,8 @@ def iter_utterances(
             if limit is not None and yielded >= limit:
                 return
         return
+
+    from datasets import Audio, load_dataset
 
     if key == "fleurs_fa_ir":
         split_name = "validation" if split == "dev" else split

@@ -1,0 +1,72 @@
+{
+  "model": "rizeh_v1_6_zipformer",
+  "fleurs_50_clean": {
+    "raw": {
+      "wer_norm": 8.47,
+      "cer_norm": 3.02,
+      "wer_strict_zwnj": 10.12,
+      "cer_strict_zwnj": 3.3,
+      "n": 50
+    },
+    "hpf": {
+      "wer_norm": 8.71,
+      "cer_norm": 2.92,
+      "wer_strict_zwnj": 10.2,
+      "cer_strict_zwnj": 3.19,
+      "n": 50
+    },
+    "full": {
+      "wer_norm": 8.94,
+      "cer_norm": 3.07,
+      "wer_strict_zwnj": 10.62,
+      "cer_strict_zwnj": 3.35,
+      "n": 50
+    }
+  },
+  "fleurs_50_10db": {
+    "raw": {
+      "wer_norm": 10.9,
+      "cer_norm": 4.06,
+      "wer_strict_zwnj": 12.56,
+      "cer_strict_zwnj": 4.36,
+      "n": 50
+    },
+    "hpf": {
+      "wer_norm": 11.29,
+      "cer_norm": 4.18,
+      "wer_strict_zwnj": 12.82,
+      "cer_strict_zwnj": 4.47,
+      "n": 50
+    },
+    "full": {
+      "wer_norm": 12.0,
+      "cer_norm": 5.1,
+      "wer_strict_zwnj": 13.24,
+      "cer_strict_zwnj": 5.38,
+      "n": 50
+    }
+  },
+  "cv_fa_50_clean": {
+    "raw": {
+      "wer_norm": 13.13,
+      "cer_norm": 3.05,
+      "wer_strict_zwnj": 14.29,
+      "cer_strict_zwnj": 3.39,
+      "n": 50
+    },
+    "hpf": {
+      "wer_norm": 12.74,
+      "cer_norm": 3.05,
+      "wer_strict_zwnj": 13.9,
+      "cer_strict_zwnj": 3.39,
+      "n": 50
+    },
+    "full": {
+      "wer_norm": 12.74,
+      "cer_norm": 3.05,
+      "wer_strict_zwnj": 13.9,
+      "cer_strict_zwnj": 3.39,
+      "n": 50
+    }
+  }
+}
