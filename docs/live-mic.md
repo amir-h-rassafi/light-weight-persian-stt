@@ -4,7 +4,7 @@
 flowchart LR
     Mic["Browser Mic (AudioWorklet 160 ms)"] -->|PCM16 <= 10 KB queue| WS["WebSocket /ws/live"]
     WS --> DSP["Decoupled DSP Front-End"]
-    DSP -->|"STT Feed: hpf (85 Hz–6.4 kHz)"| STT["Streaming STT (Koochik v4 CUDA / Zipformer INT4)"]
+    DSP -->|"STT Feed: hpf (85 Hz–6.4 kHz)"| STT["Streaming STT (Amir Hybrid v1 63.7M CUDA / Koochik v4 / Zipformer)"]
     DSP -->|"VAD + Viz: Full Wiener + AGC (pre-AGC 50 fps FFT)"| VAD["Silero VAD Anti-Click Gate"]
     DSP -->|"Speaker Feed: hpf (no Wiener)"| SPK["ONNX Speaker Embedder (WeSpeaker ResNet34-LM)"]
     SPK --> Track["Anchor + 5 Prototypes + EMA Tracker (max 20)"]

@@ -109,7 +109,11 @@ def train(max_epochs: int = 6, batch_size: int = 8) -> dict:
     from persian_stt.data.rizeh_tokenizer import RizehBilingualTokenizer
     from persian_stt.data.sources import iter_utterances, transcript_hash
     from persian_stt.evaluation.metrics import fleurs100_gate
-    from persian_stt.models.rizeh_hybrid import AmirHybrid, RizehHybridFastConformer, expand_rizeh_to_amir
+    from persian_stt.models.rizeh_hybrid import (
+        AmirHybrid,
+        RizehHybridFastConformer,
+        expand_rizeh_to_amir,
+    )
     from persian_stt.training.rizeh_trainer import collate_rizeh_batch, evaluate_rizeh_split
 
     t0 = time.monotonic()

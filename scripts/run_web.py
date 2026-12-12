@@ -106,6 +106,18 @@ def build_stt_registry(
             "loader": lambda p=ckpt_p: FastConformerCTC.from_pretrained(p, device=hw_device).eval(),
         }
 
+    amir_ckpt = ROOT / "checkpoints" / "amir_hybrid" / "best"
+    if (amir_ckpt / "model.safetensors").exists():
+        registry["amir_hybrid"] = {
+            "label": "Amir Hybrid v1 (Apache-2.0)",
+            "params": "63.7M",
+            "backend": "amir_hybrid",
+            "arch_summary": "16L FastConformer-Hybrid (RNN-T+CTC) • d=384 h=6 • 1024 BPE",
+            "device": dev_label,
+            "license": "Apache-2.0",
+            "loader": lambda p=amir_ckpt: FastConformerCTC.from_pretrained(p, device=hw_device).eval(),
+        }
+
     k_v4 = ROOT / "checkpoints" / "v4_koochik_hybrid_fa_en" / "latest"
     if (k_v4 / "model.safetensors").exists():
         registry["koochik_v4"] = {
@@ -186,6 +198,8 @@ def build_stt_registry(
         default_id = "custom_checkpoint"
     elif zipformer:
         default_id = "zipformer_v1_6"
+    elif "amir_hybrid" in registry:
+        default_id = "amir_hybrid"
     elif "koochik_v4" in registry and _koochik_v4_healthy():
         default_id = "koochik_v4"
     elif "koochik_base" in registry:

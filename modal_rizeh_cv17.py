@@ -511,7 +511,8 @@ def train_more(max_epochs: int = 8, batch_size: int = 16) -> dict:
                     wav = decode_audio_16k(_read_member(handle, member))
                     if is_valid_utterance(wav, row["text"], min_sec=0.8, max_sec=16.0):
                         outgoing.put({"wav_16k": wav, "text": row["text"]})
-                except Exception:
+                except (OSError, RuntimeError, ValueError, KeyError) as exc:
+                    print(f"Skipping unreadable CV clip {row.get('path')}: {exc}", flush=True)
                     continue
 
         for _ in range(4):

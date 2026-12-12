@@ -64,3 +64,9 @@ The probe requests at most 30 minutes on an L40S with a 15-minute CPU preparatio
   - Streaming (`chunk=560 ms [70,6]`): FLEURS-100 WER `12.78%` (CER `4.97%`), Common Voice fa-100 WER `17.40%` (improved from `19.50%` base), `perle_100` CS-WER `34.30%`.
   - Streaming (`chunk=160 ms [70,1]`): FLEURS-100 WER `13.38%`, Common Voice fa-100 WER `19.31%`; cache-aware `forward_chunk` runs at `16.82 ms` mean (`21.52 ms` p95, RTF `0.1078`) on CUDA BF16 and `51.45 ms` (`59.19 ms` p95, RTF `0.3297`) on CPU.
 - **Limitation / v4.1 fix:** `en_term_recall` remained `0.0%` on `perle_100` because newly added English joint output biases initialized near `-1.932` vs `-0.074` for Persian with a small English pool (`128` EN + `170` CS clips), causing English words to decode phonetically in Persian script. Next v4.1 run must zero-initialize/equalize expanded English biases and add large LibriSpeech EN coverage.
+
+## amir-hybrid-v1
+- **Base & script:** [`modal_amir_train.py`](../modal_amir_train.py) + [`configs/amir_hybrid.yaml`](../configs/amir_hybrid.yaml) widened the 256-d hybrid into `AmirHybrid` (**63.74M**, 16L FastConformer-Hybrid RNN-T + CTC, `d=384`, `h=6`, 1024 BPE, Apache-2.0) by zero-initializing newly added channels.
+- **Verified results ([`amir_hybrid_report.json`](../experiments/amir_hybrid_report.json), [`experiments.md`](experiments.md)):**
+  - Trained 6 epochs (`4560` steps/epoch) on human `fleurs_fa_ir` (`3013` clips) + Common Voice 17 `fa` (`27619` clips, `29.22 h`) on Modal L40S (`4446.3 s`, `$3.24` est.), reducing loss `7.5661 → 4.0292` and FLEURS-100 WER `23.62%` (expanded init) → **`12.50%`** (CER **`4.24%`**).
+  - Saved at `checkpoints/amir_hybrid/best/` and set as the default streaming web STT backend in [`scripts/run_web.py`](../scripts/run_web.py).
