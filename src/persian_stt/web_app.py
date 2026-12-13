@@ -16,8 +16,9 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
-from starlette.routing import Route, WebSocketRoute
+from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.routing import Mount, Route, WebSocketRoute
+from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from persian_stt.arch import ARCH_REGISTRY, BaseSTT
@@ -31,7 +32,9 @@ from persian_stt.speaker import (
     StreamingSpeakerDiarizer,
 )
 
-STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC_INDEX = STATIC_DIR / "index.html"
+DEMO_DIR = Path(__file__).resolve().parents[2] / "docs" / "demo"
 SAMPLE_RATE = 16000
 CHUNK_MS = 160
 PREROLL_MAX_SAMPLES = int(SAMPLE_RATE * 0.32)  # 320 ms onset preroll held in samples
@@ -364,6 +367,12 @@ def create_app(
     async def index(_: Any) -> HTMLResponse:
         return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
 
+    async def browser_worker(_: Any) -> Response:
+        return Response(
+            (STATIC_DIR / "browser_stt_worker.js").read_text(encoding="utf-8"),
+            media_type="application/javascript",
+        )
+
     async def health(_: Any) -> JSONResponse:
         return JSONResponse(_status_snapshot())
 
@@ -681,6 +690,18 @@ def create_app(
         finally:
             pool.shutdown(wait=False)
 
+    routes: list[Any] = [
+        Route("/", index),
+        Route("/browser_stt_worker.js", browser_worker),
+        Route("/health", health),
+        Route("/api/config", api_config, methods=["POST"]),
+        WebSocketRoute("/ws/live", ws_live),
+    ]
+    if (DEMO_DIR / "models").is_dir():
+        routes.append(Mount("/models", app=StaticFiles(directory=str(DEMO_DIR / "models")), name="models"))
+    if (DEMO_DIR / "ort").is_dir():
+        routes.append(Mount("/ort", app=StaticFiles(directory=str(DEMO_DIR / "ort")), name="ort"))
+
     return Starlette(
         middleware=[
             Middleware(
@@ -690,10 +711,5 @@ def create_app(
                 allow_headers=["*"],
             )
         ],
-        routes=[
-            Route("/", index),
-            Route("/health", health),
-            Route("/api/config", api_config, methods=["POST"]),
-            WebSocketRoute("/ws/live", ws_live),
-        ],
+        routes=routes,
     )

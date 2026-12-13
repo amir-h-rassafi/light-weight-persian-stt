@@ -34,3 +34,5 @@ runs/
 .env.*
 .modal.toml
 .wrangler/
+docs/demo/models/
+docs/demo/ort/

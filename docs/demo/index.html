@@ -381,6 +381,10 @@
     let freqBuf = null;
     let rafId = null;
 
+    let runMode = "remote";
+    let browserWorker = null;
+    let browserReady = false;
+    let browserPending = 0;
     let backendOnline = false;
     let catalog = { ...PREVIEW_CATALOG };
     let activeThreshold = 0.30;
@@ -474,8 +478,13 @@
       const feColor = fe === "hpf" ? "#22c55e" : (fe === "raw" ? "#38bdf8" : "#f59e0b");
       const speechStroke = liveStats.state === "speech" ? "#22c55e" : (liveStats.state === "silence" ? "#475569" : "#3b82f6");
       const thrVal = Number(spkMeta.threshold || activeThreshold || 0.30).toFixed(2);
-      const sttCtxLabel = sttMeta.backend === "zipformer" ? "CPU Stateful Zipformer" : `forward_chunk ${paceMeta.chunkMs}ms ${paceMeta.ctx}`;
-      const backendTag = backendOnline ? "CONNECTED" : "PREVIEW";
+      const sttCtxLabel = sttMeta.backend === "zipformer"
+        ? "CPU Stateful Zipformer"
+        : (runMode === "browser" ? `WASM INT8 ${paceMeta.chunkMs}ms ${paceMeta.ctx}` : `forward_chunk ${paceMeta.chunkMs}ms ${paceMeta.ctx}`);
+      const backendTag = runMode === "browser"
+        ? (browserReady ? "100% BROWSER WASM" : "IN-BROWSER (ZERO SERVER)")
+        : (backendOnline ? "CONNECTED" : "PREVIEW");
+      const transportLabel = runMode === "browser" ? "Web Worker WASM (0 server)" : "WebSocket PCM16 + JSON";
 
       archLivePill.textContent = liveStats.procMs !== null
         ? `${liveStats.state.toUpperCase()} • ${liveStats.procMs.toFixed(0)} ms • ${backendTag}`
@@ -503,7 +512,7 @@
         <rect x="18" y="96" width="120" height="44" rx="6" fill="#080c14" stroke="#223047"/>
         <text x="25" y="114" fill="#22d3ee" font-size="9.5" font-weight="600">60 fps Client FFT</text>
         <text x="25" y="128" fill="#8b95a8" font-size="8.5">AnalyserNode(1024)</text>
-        <text x="20" y="248" fill="#64748b" font-size="8.5">WebSocket PCM16 + JSON</text>
+        <text x="20" y="248" fill="#64748b" font-size="8.5">${transportLabel}</text>
 
         <!-- Arrows Browser -> DSP -->
         <line x1="146" y1="140" x2="176" y2="140" stroke="#22c55e" stroke-width="2" marker-end="url(#arrG)"/>
@@ -853,17 +862,45 @@
       renderArchitectureSvg();
     }
 
+    function activateBrowserMode() {
+      runMode = "browser";
+      backendOnline = false;
+      catalog = {
+        available_models: [
+          {
+            id: "amir_hybrid_onnx_int8",
+            label: "Amir Hybrid v1 ONNX INT8",
+            params: "99 MB",
+            backend: "onnx_wasm",
+            arch_summary: "16L Stateful ONNX INT8 • Browser CPU WASM",
+            device: "Browser CPU (WASM)",
+            license: "Apache-2.0",
+          },
+        ],
+        available_speaker_models: [
+          {
+            id: "browser_single",
+            label: "Single Mic (Browser Mode)",
+            threshold: 0.30,
+            arch_summary: "Silero VAD turn gating (no multi-speaker)",
+          },
+        ],
+        available_paces: PREVIEW_CATALOG.available_paces,
+      };
+      currentSttModel = "amir_hybrid_onnx_int8";
+      populateDropdowns();
+      connBadge.textContent = browserReady ? "Ready (Browser CPU)" : "Browser CPU Ready";
+      connBadge.className = "pill ok";
+      renderArchitectureSvg();
+    }
+
     async function loadHealth() {
       const base = resolveBackendBase();
       if (!base) {
-        backendOnline = false;
-        backendBox.classList.remove("hidden");
-        populateDropdowns();
-        connBadge.textContent = "Preview only";
-        connBadge.className = "pill warn";
-        renderArchitectureSvg();
+        activateBrowserMode();
         return;
       }
+      runMode = "remote";
       try {
         const res = await fetch(`${base}/health`);
         const ct = res.headers.get("content-type") || "";
@@ -884,13 +921,23 @@
       const isLocalHost = ["127.0.0.1", "localhost"].includes(location.hostname);
       if (!isLocalHost) backendBox.classList.remove("hidden");
       populateDropdowns();
-      connBadge.textContent = isLocalHost ? "Backend unreachable" : "Preview — set backend";
+      connBadge.textContent = isLocalHost ? "Backend unreachable" : "Backend unreachable";
       connBadge.className = "pill warn";
       renderArchitectureSvg();
     }
 
     async function sendConfig(patch) {
       renderArchitectureSvg();
+      if (runMode === "browser") {
+        if (browserWorker && browserReady) {
+          browserWorker.postMessage({
+            action: "config",
+            stt_frontend: frontendSelect.value,
+            pace_preset: paceSelect.value,
+          });
+        }
+        return;
+      }
       if (ws && ws.readyState === WebSocket.OPEN) {
         connBadge.textContent = "Switching…";
         connBadge.className = "pill warn";
@@ -898,15 +945,7 @@
         return;
       }
       const base = resolveBackendBase();
-      if (!base) {
-        applySnapshot({
-          stt_model_id: modelSelect.value,
-          speaker_model_id: spkModelSelect.value,
-          stt_frontend: frontendSelect.value,
-          pace_preset: paceSelect.value,
-        });
-        return;
-      }
+      if (!base) return;
       connBadge.textContent = "Switching…";
       connBadge.className = "pill warn";
       try {
@@ -933,8 +972,16 @@
 
     connectBackendBtn.onclick = () => {
       const val = backendUrlInput.value.trim().replace(/\/+$/, "");
-      if (val) localStorage.setItem("persian_stt_backend", val);
-      else localStorage.removeItem("persian_stt_backend");
+      if (val) {
+        localStorage.setItem("persian_stt_backend", val);
+        if (browserWorker) {
+          browserWorker.terminate();
+          browserWorker = null;
+          browserReady = false;
+        }
+      } else {
+        localStorage.removeItem("persian_stt_backend");
+      }
       loadHealth();
     };
 
@@ -1029,6 +1076,58 @@
       }
     }
 
+    function handleCapturePcm16(buf) {
+      if (runMode === "browser") {
+        if (browserWorker && browserReady && browserPending <= 2) {
+          browserPending++;
+          browserWorker.postMessage({ action: "pcm16", buffer: buf }, [buf]);
+        }
+      } else if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount <= 10240) {
+        ws.send(buf);
+      }
+    }
+
+    function ensureBrowserWorker() {
+      if (browserWorker && browserReady) return Promise.resolve();
+      if (browserWorker) { browserWorker.terminate(); browserWorker = null; }
+      return new Promise((resolve, reject) => {
+        browserWorker = new Worker("./browser_stt_worker.js");
+        browserWorker.onmessage = (ev) => {
+          const msg = ev.data || {};
+          if (msg.type === "progress") {
+            connBadge.textContent = `Loading ${msg.pct}% (${msg.loadedMb}/${msg.totalMb} MB)…`;
+            connBadge.className = "pill warn";
+            return;
+          }
+          if (msg.type === "ready") {
+            browserReady = true;
+            renderArchitectureSvg();
+            resolve();
+            return;
+          }
+          if (msg.type === "error") {
+            connBadge.textContent = `WASM error: ${msg.error}`;
+            connBadge.className = "pill warn";
+            if (!browserReady) reject(new Error(msg.error));
+            return;
+          }
+          if (msg.type === "partial" || msg.type === "final" || msg.type === "silence") {
+            browserPending = Math.max(0, browserPending - 1);
+          }
+          handleServerMsg(msg);
+        };
+        browserWorker.onerror = (err) => {
+          const msg = err && err.message ? err.message : "Worker failed";
+          if (!browserReady) reject(new Error(msg));
+        };
+        browserWorker.postMessage({
+          action: "init",
+          baseUrl: "./models/amir-v1",
+          pace_preset: paceSelect.value,
+          stt_frontend: frontendSelect.value,
+        });
+      });
+    }
     function cleanupCapture() {
       if (captureNode) { captureNode.disconnect(); captureNode = null; }
       if (analyser) { analyser.disconnect(); analyser = null; }
@@ -1111,11 +1210,7 @@
           captureNode = new AudioWorkletNode(audioCtx, "pcm-chunk-processor", {
             processorOptions: { inRate: audioCtx.sampleRate },
           });
-          captureNode.port.onmessage = (ev) => {
-            if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount <= 10240) {
-              ws.send(ev.data);
-            }
-          };
+          captureNode.port.onmessage = (ev) => handleCapturePcm16(ev.data);
           src.connect(captureNode);
           captureNode.connect(silentGain);
           workletReady = true;
@@ -1128,7 +1223,7 @@
         let pending = [];
         captureNode = audioCtx.createScriptProcessor(4096, 1, 1);
         captureNode.onaudioprocess = (ev) => {
-          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          if (!inp || !inp.length) return;
           const inp = ev.inputBuffer.getChannelData(0);
           const outLen = Math.floor(inp.length / ratio);
           for (let i = 0; i < outLen; i++) {
@@ -1145,7 +1240,7 @@
               pcm[i] = x < 0 ? x * 32768 : x * 32767;
             }
             pending = pending.slice(CHUNK_SAMPLES);
-            if (ws.bufferedAmount <= 10240) ws.send(pcm.buffer);
+            handleCapturePcm16(pcm.buffer);
           }
         };
         src.connect(captureNode);
@@ -1157,17 +1252,9 @@
     }
 
     startBtn.onclick = async () => {
-      const wsUrl = wsEndpointFromBase(resolveBackendBase());
-      if (!wsUrl) {
-        backendBox.classList.remove("hidden");
-        connBadge.textContent = "Set backend URL first";
-        connBadge.className = "pill warn";
-        return;
-      }
       startBtn.disabled = true;
       connBadge.textContent = "Starting mic…";
       connBadge.className = "pill warn";
-      let connError = null;
       try {
         await setupCapture();
       } catch (err) {
@@ -1178,7 +1265,33 @@
         return;
       }
 
+      if (runMode === "browser") {
+        try {
+          await ensureBrowserWorker();
+          browserPending = 0;
+          stopBtn.disabled = false;
+          connBadge.textContent = "Listening (Browser CPU)";
+          connBadge.className = "pill ok";
+        } catch (err) {
+          cleanupCapture();
+          startBtn.disabled = false;
+          connBadge.textContent = `Browser STT error: ${err.message}`;
+          connBadge.className = "pill warn";
+        }
+        return;
+      }
+
+      const wsUrl = wsEndpointFromBase(resolveBackendBase());
+      if (!wsUrl) {
+        cleanupCapture();
+        startBtn.disabled = false;
+        backendBox.classList.remove("hidden");
+        connBadge.textContent = "Set backend URL first";
+        connBadge.className = "pill warn";
+        return;
+      }
       connBadge.textContent = "Connecting…";
+      let connError = null;
       ws = new WebSocket(wsUrl);
       ws.onmessage = (ev) => handleServerMsg(JSON.parse(ev.data));
       ws.onerror = () => {
@@ -1215,6 +1328,15 @@
     stopBtn.onclick = () => {
       stopBtn.disabled = true;
       cleanupCapture();
+      if (runMode === "browser") {
+        if (browserWorker && browserReady) browserWorker.postMessage({ action: "finish" });
+        startBtn.disabled = false;
+        liveStats.state = "idle";
+        renderArchitectureSvg();
+        connBadge.textContent = browserReady ? "Ready (Browser CPU)" : "Browser CPU Ready";
+        connBadge.className = "pill ok";
+        return;
+      }
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ action: "finish" }));
         setTimeout(() => ws && ws.close(), 180);
@@ -1224,7 +1346,10 @@
     };
 
     resetBtn.onclick = () => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
+      if (runMode === "browser") {
+        if (browserWorker && browserReady) browserWorker.postMessage({ action: "reset" });
+        else handleServerMsg({ type: "reset", max_speakers: 1 });
+      } else if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ action: "reset" }));
       } else {
         handleServerMsg({ type: "reset", max_speakers: 20 });
