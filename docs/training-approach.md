@@ -7,6 +7,11 @@ Every completed checkpoint below uses our PyTorch FastConformer-Hybrid (**RNN-T 
 - **Training data & cost:** Human transcripts only — `google/fleurs` `fa_ir` train (`3,013` clips) + Common Voice 17 Persian train (`27,619` clips, `29.22 h`). Trained 6 epochs (`4,560` steps/epoch, `lr=1e-5` AdamW) on a Modal L40S (`4,446.3 s`, `$3.24` est.).
 - **Verified results ([`amir_hybrid_report.json`](../experiments/amir_hybrid_report.json)):** Train loss `7.5661 → 4.0292`; 100-clip `google/fleurs` `fa_ir` test WER dropped `23.62%` (expanded init) → **`12.50%`** (`4.24%` CER, `0` empty transcripts); cached `160 ms` streaming runs at `17.1–23.6 ms` per chunk on CUDA BF16 (`scripts/run_web.py` default).
 - **Local check:** RTX 3050, 293 Persian clips from the on-disk DeepMine ASR sample: `13.57%` WER / `4.26%` CER, `0` empty ([`amir_local_deepmine.json`](../experiments/amir_local_deepmine.json)). That sample is not the FLEURS-100 gate.
+- **Rescore of the same 100 clips** ([`v2_rescore_fleurs100.json`](../experiments/v2_rescore_fleurs100.json)): greedy stayed **`12.50%`** / **`4.24%`**. Acoustic beam 4 was **`12.62%`** / **`4.24%`**, `0` empty. A token trigram on FLEURS train text (test sentences held out) was wired in, and its two fixed weights did not finish before the 2 hour limit. Gate still not passed.
+- **End benchmark on Modal** ([`v2_modal_benchmark.json`](../experiments/v2_modal_benchmark.json)): the saved checkpoint, L40S, greedy decode, `att_context` `[70, 1]`, `97.0 s`, about `$0.07`. Weights were not rewritten. These are three different exams:
+  - FLEURS-100 gate: **`12.50%`** WER / **`4.24%`** CER, `n=100`, `0` empty. Gate not passed. Matches the training-time score.
+  - FLEURS `fa_ir` test, every clip that passed the length filter: **`11.83%`** WER / **`3.86%`** CER, `n=839`, `0` empty. This is not the 100-clip gate.
+  - Common Voice 17 Persian dev, the same 200-clip draw as published v0: **`20.48%`** WER / **`4.62%`** CER, `n=200`, `0` empty. v0 on that draw is `19.45%` / `4.67%`. This is not the FLEURS gate.
 
 ## `v4.0-koochik-hybrid`
 - **Architecture & script:** [`modal_koochik_train.py`](../modal_koochik_train.py) — fine-tuned `Reza2kn/Shenava-Koochik-0.9` (**114.8M**, 17L FastConformer-Hybrid RNN-T + CTC, `d_model=512`, `n_heads=8`, Apache-2.0) with a `1,280`-token bilingual SentencePiece expansion (`+256` English pieces).

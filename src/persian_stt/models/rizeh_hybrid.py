@@ -7,6 +7,7 @@ Architecture id `v3_rizeh_hybrid`. License Apache-2.0.
 import math
 import shutil
 import tarfile
+from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -782,8 +783,17 @@ class RizehHybridFastConformer(BaseSTT):
         att_context_size: list[int] | None = None,
         beam_size: int = 4,
         max_symbols_per_step: int = 6,
+        lm_weight: float = 0.0,
+        lm_logprob: Callable[[tuple[int, ...], int], float] | None = None,
+        token_candidates: int | None = None,
     ) -> list[str]:
-        """Prefix-merging RNN-T beam search for offline/final accuracy evaluation."""
+        """Prefix-merging RNN-T beam search for offline/final accuracy evaluation.
+
+        ``lm_logprob(prefix, token)`` is a token language-model log probability.
+        It is added only when a real token is written, not on blank. ``lm_weight``
+        of 0 leaves the acoustic beam unchanged. ``token_candidates`` is the
+        acoustic shortlist the language model may rerank; the default is ``beam_size``.
+        """
         was_training = self.training
         self.eval()
         dev = next(self.parameters()).device
@@ -826,17 +836,31 @@ class RizehHybridFastConformer(BaseSTT):
                             next_hyps[seq] = (blank_score, p_proj, st)
                         if sym_cnt >= max_symbols_per_step:
                             continue
-                        vals, idxs = log_probs[: self.blank_idx].topk(min(beam_size, self.blank_idx))
+                        use_lm = lm_logprob is not None and lm_weight != 0.0
+                        shortlist = beam_size if token_candidates is None else max(beam_size, token_candidates)
+                        if not use_lm:
+                            shortlist = beam_size
+                        vals, idxs = log_probs[: self.blank_idx].topk(min(shortlist, self.blank_idx))
                         floor_score = (
                             sorted((v[0] for v in next_hyps.values()), reverse=True)[beam_size - 1]
                             if len(next_hyps) >= beam_size
                             else float("-inf")
                         )
+                        ranked: list[tuple[float, int]] = []
                         for val, tok_t in zip(vals, idxs, strict=True):
-                            cand_score = score + float(val)
-                            if cand_score < floor_score:
-                                break
                             tok = int(tok_t)
+                            cand_score = score + float(val)
+                            if use_lm:
+                                cand_score += lm_weight * float(lm_logprob(seq, tok))
+                            elif cand_score < floor_score:
+                                break
+                            ranked.append((cand_score, tok))
+                        if use_lm:
+                            ranked.sort(key=lambda item: item[0], reverse=True)
+                            ranked = ranked[:beam_size]
+                        for cand_score, tok in ranked:
+                            if not use_lm and cand_score < floor_score:
+                                break
                             new_seq = (*seq, tok)
                             g_new, st_new = self.decoder.prediction.step(tok, st, dev)
                             p_new = self.joint.pred(g_new)

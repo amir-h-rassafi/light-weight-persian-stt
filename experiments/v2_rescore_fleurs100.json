@@ -1,0 +1,34 @@
+{
+  "checkpoint": "checkpoints/amir_hybrid/best",
+  "product": "v2",
+  "arch_id": "amir_hybrid",
+  "params_m": 63.74,
+  "att_context_size": [70, 1],
+  "split": "fleurs_fa_ir test",
+  "limit": 100,
+  "normalizer": "normalize_for_wer",
+  "app": "ap-UOPMzFnPMw7w4LYBQN6QHA",
+  "lm": {
+    "order": 3,
+    "source": "fleurs_fa_ir train text",
+    "held_out": "every fleurs fa_ir test sentence",
+    "sentences": 3101,
+    "dropped_test_overlap": 0,
+    "tokens": 145817,
+    "note": "Weights 0.2 and 0.4 were fixed in advance. Those two passes did not finish."
+  },
+  "fleurs100_gate_on_greedy": {
+    "split": "fleurs_fa_ir test",
+    "n": 100,
+    "normalizer": "normalize_for_wer",
+    "wer_limit": 7.0,
+    "wer_norm": 12.5,
+    "pass": false
+  },
+  "runs": {
+    "greedy": {"wer_norm": 12.5, "cer_norm": 4.24, "n": 100, "empty": 0},
+    "beam4": {"wer_norm": 12.62, "cer_norm": 4.24, "n": 100, "empty": 0}
+  },
+  "incomplete": "beam4_lm0.2 and beam4_lm0.4 did not score. The Python beam used the 2 hour function limit. The client then lost the Modal connection (app stopped, JWT expired). Weights were not written.",
+  "weights_written": false
+}

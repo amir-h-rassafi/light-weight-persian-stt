@@ -14,9 +14,11 @@ Shapes are the tensors in code: [`src/persian_stt/arch.py`](../src/persian_stt/a
 | `v0` post-training | Same 16 × 256 hybrid | 31.63M | Common Voice 17 Persian, 35.30 h | Not empty. Gains flattened. Still above 7%. | 19.45% / 4.67% CER on 200 CV17 dev clips. 22.40% / 6.79% CER on 100 FLEURS test clips |
 | `givia` | Whisper encoder-decoder | 809M | Untouched weights, then one epoch | The epoch raised the error. | 7.36% / 2.55% CER on 100 FLEURS, fp16. After one epoch, 12.90% |
 | `v4_koochik_hybrid` | 17 × 512, RNN-T + CTC | 114.6M | Multi-set code-switch | English-term recall stayed 0. Code-switch WER rose. Above the 64M cap. | 13.43% → 11.70% on 63 Persian clips. 30.15% → 34.33% on 24 code-switch clips |
-| `amir_hybrid` | 16 × 384, RNN-T + CTC, LSTM 640 | 63.74M | Human FLEURS train + CV17 train. Started from the 31.63M weights, new channels zero. | Run finished. Gate not passed. | 23.62% at init, then 15.47%, 14.44%, 14.17%, 13.02%, 12.74%, **12.50%** / 4.24% CER after epoch 6, 0 empty, on the 100-clip FLEURS watch. Gate not passed. |
+| `amir_hybrid` | 16 × 384, RNN-T + CTC, LSTM 640 | 63.74M | Human FLEURS train + CV17 train. Started from the 31.63M weights, new channels zero. | Run finished. Gate not passed. | 23.62% at init, then 15.47%, 14.44%, 14.17%, 13.02%, 12.74%, **12.50%** / 4.24% CER after epoch 6, 0 empty, on the 100-clip FLEURS watch. Gate not passed. A later Modal score of the saved file matched that watch and is recorded separately below. |
 
 Wider CTC did not fix empty output. The hybrid that already emitted words did not go empty, and extra width past 32M is the `amir_hybrid` bet, capped at 64M. `v4_koochik_hybrid` is past that cap. Its 11.70% is a 63-clip mixed dev, not the FLEURS 100.
+
+The saved v2 file was scored again on a Modal L40S after training, greedy, `att_context` `[70, 1]`. Report: [`experiments/v2_modal_benchmark.json`](../experiments/v2_modal_benchmark.json). The 100-clip FLEURS watch matched the training score: 12.50% WER, 4.24% CER, 0 empty, gate not passed. The rest of that filtered FLEURS test is a different count: 11.83% WER, 3.86% CER, n=839, 0 empty. The Common Voice 17 dev draw used for published v0 is another exam: 20.48% WER, 4.62% CER, n=200, 0 empty. v0 on that draw is 19.45% / 4.67%.
 
 ## Shapes
 
