@@ -1,45 +1,21 @@
-# Live Persian Studio, Decoupled DSP & 20-Speaker Tracking
+# Live captions
 
-```mermaid
-flowchart LR
-    Mic["Browser Mic (AudioWorklet 160 ms)"] -->|PCM16 <= 10 KB queue| WS["WebSocket /ws/live"]
-    WS --> DSP["Decoupled DSP Front-End"]
-    DSP -->|"STT Feed: hpf (85 Hz–6.4 kHz)"| STT["Streaming STT (v2 63.7M CUDA / Koochik v4 / Zipformer)"]
-    DSP -->|"VAD + Viz: Full Wiener + AGC (pre-AGC 50 fps FFT)"| VAD["Silero VAD Anti-Click Gate"]
-    DSP -->|"Speaker Feed: hpf (no Wiener)"| SPK["ONNX Speaker Embedder (WeSpeaker ResNet34-LM)"]
-    SPK --> Track["Anchor + 5 Prototypes + EMA Tracker (max 20)"]
-    STT --> UI["Single-Viewport RTL Studio UI + Bidi LTR English"]
-    Track --> UI
-```
+[Live Studio](https://stt.rassafi.com) downloads the model on first use. Allow microphone access and start speaking. In browser mode, AmirHybrid v2 and Silero run locally. Choose **Backend** to send audio to a server for speaker tracking.
 
-## Simplified Studio UI & Deployment Split
-- **Single-viewport layout (`src/persian_stt/static/index.html`):** Fits inside one non-scrolling desktop viewport (`100dvh`), keeping only **Live Transcript** (internal sticky **Auto-Scroll**, `<bdi dir="ltr">` English isolation, click-to-rename speaker chips) beside three panels:
-  1. **Live Pipeline Architecture:** Interactive SVG diagram updating live when switching STT model, speaker model, DSP front-end, or speaking pace (`fast_160ms` `[70,1]`, `slow_240ms` `[70,2]`, `accurate_560ms` `[70,6]`).
-  2. **Spectrum Analyzer (`0–8 kHz`):** Overlay of raw mic FFT, cleaned pre-AGC spectrum, estimated noise floor, and active filter attenuation `|H(f)|`.
-  3. **2D Signal & Filter Waterfalls (`50 fps`, `20 ms` pre-AGC frames):** Apples-to-apples EMA-smoothed Raw Mic Input vs. Cleaned Output (pre-AGC so noise cuts are clearly visible) plus a dark-background `0 → 36 dB` filter-cut heatmap (`#060910 → #1d4ed8 → #06b6d4 → #f59e0b → #f43f5e`).
-- **GitHub Pages, Cloudflare Pages & HF Spaces split:** Static UI is mirrored at `docs/demo/index.html` and connects via `?backend=` or the `⚙ Backend` toggle to any local server, Cloudflare Tunnel, or Docker Space ([GitHub Pages + HF guide](deploy-github-hf.md), [Cloudflare Pages + Tunnel guide](deploy-cloudflare.md)).
+## Local server files
 
-## Decoupled DSP Front-End & Anti-Click VAD (`src/persian_stt/dsp.py`, `speaker.py`)
-- **Bandpass + Wiener separation:** All stages share an `85 Hz` 4th-order Butterworth HPF and `6.4 kHz` 2nd-order LPF (`hpf`). **STT** and **Speaker** default to `hpf` to preserve voice formants and timbre; **Silero VAD** and live visualizations use `full` (Wiener + AGC).
-- **Anti-click VAD:** `SileroVoiceActivity` enforces `min_onset_frames=2` (~`64 ms`) and `min_speech_band_ratio=0.35` (`250 Hz–3.8 kHz` vs full-band energy) to drop short keyboard clicks and high-frequency tones.
+The [server](../scripts/run_web.py) discovers models under `checkpoints/`. Weights are stored separately from Git.
 
-### Front-End A/B WER (`rizeh_v1_6_zipformer`, `experiments/frontend_ab.json`)
-| Front-End | FLEURS-50 Clean WER / CER | FLEURS-50 10 dB Noise WER | Common Voice fa-50 WER |
-| :--- | :---: | :---: | :---: |
-| `raw` (unfiltered) | `8.47%` / `3.02%` | `10.90%` | `13.13%` |
-| `hpf` (`85 Hz–6.4 kHz`, default) | `8.71%` / **`2.92%`** | `11.29%` | **`12.74%`** |
-| `full` (`HPF + Wiener + AGC`) | `8.94%` / `3.07%` | `12.00%` | `12.74%` |
+| Feature | Files under `checkpoints/` |
+| --- | --- |
+| AmirHybrid v2 | `v2/model.safetensors`, `v2/arch_spec.yaml`, `v2/tokenizer.model` |
+| Speech detection | `speaker/silero_vad.onnx` |
+| Speaker tracking | `speaker/wespeaker_en_voxceleb_resnet34_LM.onnx` |
 
-## 20-Speaker Benchmark (`experiments/speaker_eval.json`, held-out `report` split)
-`StreamingSpeakerDiarizer` resets the embedding ring after `480 ms` of silence (`speaker_reset_silence_sec=0.48`), uses `1.92 s` windows / `0.96 s` min speech, 5 prototypes + EMA centroids, and 1-hop fast return confirmation:
+The server also looks for v2 in `amir_hybrid/best/`. Follow the [local setup](../README.md#run-the-server-locally) and check [server health](http://127.0.0.1:8000/health).
 
-| Configuration | Speaker Acc | Turn Acc | Return Recall | Missed Speakers | False New | Embed p95 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Baseline (`campplus.onnx`, `full`, `thr=0.44`) | `0.5436` | `0.5212` | `0.5996` | `1.9333` | `0.00` | `34.12 ms` |
-| **Tuned default (`wespeaker_en_voxceleb_resnet34_LM.onnx`, `hpf`, `thr=0.30`)** | **`0.7028`** | **`0.7828`** | **`0.9139`** | **`0.9333`** | **`0.00`** | `48.54 ms` |
+## Audio and speaker labels
 
-## Run Locally
-```bash
-uv run python scripts/run_web.py --port 8000 --pace fast_160ms
-# Open http://127.0.0.1:8000
-```
+The server filters audio to 85 Hz–6.4 kHz for recognition and voice matching. Silero gets additional noise reduction and gain control. On 50 noisy FLEURS clips, stronger filtering raised Rizeh’s word error rate from 11.29% to 12.00%. [Filter comparison](../experiments/frontend_ab.json)
+
+WeSpeaker tracks up to 20 speakers. Click a label to rename it. On the held-out test, it labeled **78.3% of turns** correctly and recognized **91.4% of returns**. Overlapping speech can still confuse the labels. [Speaker results](../experiments/speaker_eval.json)
