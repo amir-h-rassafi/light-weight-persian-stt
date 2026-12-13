@@ -8,13 +8,13 @@ Training runs: [`docs/training-approach.md`](docs/training-approach.md) | Model 
 <!-- METRICS_TABLE_START -->
 | Run | Arch | Params | Vocab | Training Approach | `fa-IR` WER | `fa-IR` CER | `fa+en` CS-WER | Chunk / RTF | INT8 | Status |
 | :--- | :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `amir-hybrid-v1` | `amir_hybrid` | 63.7M | 1024 (fa+en) | [approach](docs/training-approach.md#amir-hybrid-v1) | 12.50% (FLEURS-100) | 4.24% (FLEURS-100) | — | 17–24ms / 160ms (CUDA BF16) | ~64 MB fp16 | completed; Modal L40S 6 ep ($3.24); web default |
+| `v2` | `amir_hybrid` | 63.7M | 1024 (fa+en) | [approach](docs/training-approach.md#v2) | 12.50% (FLEURS-100) | 4.24% (FLEURS-100) | — | 17–24ms / 160ms (CUDA BF16) | ~64 MB fp16 | completed; model v2; Modal L40S 6 ep ($3.24); web default |
 | `v4.0-koochik-fa-en` | `v4_koochik_hybrid` | 114.8M | 1280 (fa+en) | [approach](docs/training-approach.md#v40-koochik-hybrid) | 12.78% (FLEURS) / 17.40% (CV) | 4.97% (FLEURS) | 34.30% (0.0% EN recall) | 16.8ms / 0.108 (CUDA) | ~115 MB fp16/bf16 | completed; Modal L40S $0.56 (846s); selectable in UI |
 | `v0-rizeh-cv17` | `v3_rizeh_hybrid` | 31.6M | 1024 (fa+en) | [approach](docs/training-approach.md#v0-rizeh-cv17) | 19.45% (CV-200) / 22.40% (FLEURS-100) | 4.67% (CV) / 6.79% (FLEURS) | — | 160ms [70,1] CUDA/CPU | ~32 MB fp16 | completed; GitHub v0 release |
 <!-- METRICS_TABLE_END -->
 
 ## What Is Built
-- **Streaming PyTorch STT (`src/persian_stt/models/rizeh_hybrid.py`):** Cache-aware `forward_chunk` streaming (`160 ms`, `240 ms`, `560 ms` pace presets) for **`AmirHybrid`** (`63.74M`, web default, `12.50%` FLEURS-100 WER), **`v4_koochik_hybrid`** (`114.8M`), and **`ZipformerStream`** (`~45 MB` CPU INT4).
+- **Streaming PyTorch STT (`src/persian_stt/models/rizeh_hybrid.py`):** Cache-aware `forward_chunk` streaming (`160 ms`, `240 ms`, `560 ms` pace presets) for **`AmirHybrid`** (`63.74M`, model v2, web default, `12.50%` FLEURS-100 WER), **`v4_koochik_hybrid`** (`114.8M`), and **`ZipformerStream`** (`~45 MB` CPU INT4).
 - **Decoupled Real-Time DSP & Anti-Click VAD (`src/persian_stt/dsp.py`, `src/persian_stt/speaker.py`):** `85 Hz` 4th-order HPF + `6.4 kHz` 2nd-order LPF (`hpf`) feeds STT and speaker embeddings cleanly, while adaptive Wiener + AGC drives anti-click Silero VAD and `50 fps` spectral waterfall visualizations.
 - **20-Speaker ONNX Tracking:** `WeSpeaker ResNet34-LM` (`hpf`, `480 ms` pause buffer reset, 5 prototypes + EMA centroids) achieving **`0.7828` turn accuracy** and **`0.9139` return recall** on [`experiments/speaker_eval.json`](experiments/speaker_eval.json).
 - **Studio Web UI & Cloud Deployment:** Zero-scroll single-viewport Studio ([`src/persian_stt/static/index.html`](src/persian_stt/static/index.html), synced to [`docs/demo/index.html`](docs/demo/index.html)) with Live Pipeline Architecture SVG, 0–8 kHz Spectrum Analyzer, and 2D Signal/Filter Waterfalls.

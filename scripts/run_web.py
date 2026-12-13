@@ -106,10 +106,11 @@ def build_stt_registry(
             "loader": lambda p=ckpt_p: FastConformerCTC.from_pretrained(p, device=hw_device).eval(),
         }
 
-    amir_ckpt = ROOT / "checkpoints" / "amir_hybrid" / "best"
+    v2_ckpt = ROOT / "checkpoints" / "v2"
+    amir_ckpt = v2_ckpt if (v2_ckpt / "model.safetensors").exists() else ROOT / "checkpoints" / "amir_hybrid" / "best"
     if (amir_ckpt / "model.safetensors").exists():
         registry["amir_hybrid"] = {
-            "label": "Amir Hybrid v1 (Apache-2.0)",
+            "label": "v2 (Apache-2.0)",
             "params": "63.7M",
             "backend": "amir_hybrid",
             "arch_summary": "16L FastConformer-Hybrid (RNN-T+CTC) • d=384 h=6 • 1024 BPE",

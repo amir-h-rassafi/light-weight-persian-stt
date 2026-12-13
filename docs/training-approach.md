@@ -2,10 +2,11 @@
 
 Every completed checkpoint below uses our PyTorch FastConformer-Hybrid (**RNN-T + CTC**, `16 kHz` → `80` Log-Mel → `8x` depthwise conv subsampling → `80 ms` frame stride → cache-aware `forward_chunk` streaming at `160 ms`). Full tensor shapes and early CTC-only ablations are recorded in [`docs/experiments.md`](experiments.md).
 
-## `amir-hybrid-v1`
-- **Architecture & script:** [`modal_amir_train.py`](../modal_amir_train.py), [`configs/amir_hybrid.yaml`](../configs/amir_hybrid.yaml) — `AmirHybrid` (**63.74M**, 16L FastConformer-Hybrid RNN-T + CTC, `d_model=384`, `n_heads=6`, `vocab_size=1024`, Apache-2.0). Initialized from the `31.63M` (`d=256`) hybrid checkpoint with newly expanded channels zero-initialized.
+## `v2`
+- **Architecture & script:** [`modal_amir_train.py`](../modal_amir_train.py), [`configs/amir_hybrid.yaml`](../configs/amir_hybrid.yaml) — `AmirHybrid` (**63.74M**, 16L FastConformer-Hybrid RNN-T + CTC, `d_model=384`, `n_heads=6`, `vocab_size=1024`, Apache-2.0). This checkpoint is model **v2**. Weights: `checkpoints/v2` (the same files as `checkpoints/amir_hybrid/best`). Initialized from the `31.63M` (`d=256`) hybrid checkpoint with newly expanded channels zero-initialized.
 - **Training data & cost:** Human transcripts only — `google/fleurs` `fa_ir` train (`3,013` clips) + Common Voice 17 Persian train (`27,619` clips, `29.22 h`). Trained 6 epochs (`4,560` steps/epoch, `lr=1e-5` AdamW) on a Modal L40S (`4,446.3 s`, `$3.24` est.).
 - **Verified results ([`amir_hybrid_report.json`](../experiments/amir_hybrid_report.json)):** Train loss `7.5661 → 4.0292`; 100-clip `google/fleurs` `fa_ir` test WER dropped `23.62%` (expanded init) → **`12.50%`** (`4.24%` CER, `0` empty transcripts); cached `160 ms` streaming runs at `17.1–23.6 ms` per chunk on CUDA BF16 (`scripts/run_web.py` default).
+- **Local check:** RTX 3050, 293 Persian clips from the on-disk DeepMine ASR sample: `13.57%` WER / `4.26%` CER, `0` empty ([`amir_local_deepmine.json`](../experiments/amir_local_deepmine.json)). That sample is not the FLEURS-100 gate.
 
 ## `v4.0-koochik-hybrid`
 - **Architecture & script:** [`modal_koochik_train.py`](../modal_koochik_train.py) — fine-tuned `Reza2kn/Shenava-Koochik-0.9` (**114.8M**, 17L FastConformer-Hybrid RNN-T + CTC, `d_model=512`, `n_heads=8`, Apache-2.0) with a `1,280`-token bilingual SentencePiece expansion (`+256` English pieces).

@@ -187,7 +187,7 @@ The multi-set code-switch recipe. Dev clips are the 63 + 24 split in the report.
 
 ### Failure
 
-The pass line is `fleurs100_gate`: normalized WER under 7% on the locked 100-clip watch. Six epochs finished at 12.50%, so the gate is false. 7.0% does not pass. `scripts/eval.py --fa-limit 100` prints the same gate. The best weights are `checkpoints/amir_hybrid/best`. The report is [`experiments/amir_hybrid_report.json`](../experiments/amir_hybrid_report.json).
+The pass line is `fleurs100_gate`: normalized WER under 7% on the locked 100-clip watch. Six epochs finished at 12.50%, so the gate is false. 7.0% does not pass. `scripts/eval.py --fa-limit 100` prints the same gate. These weights are model v2, at `checkpoints/v2` and `checkpoints/amir_hybrid/best`. The report is [`experiments/amir_hybrid_report.json`](../experiments/amir_hybrid_report.json).
 
 ### WER
 
@@ -203,7 +203,7 @@ Same 100 FLEURS clips as `v0` at 22.40% / 6.79% and the untouched 809M model at 
 | Epoch 5 | 12.74% | 4.35% | 0 | 4.35 |
 | Epoch 6 | 12.50% | 4.24% | 0 | 4.03 |
 
-Learning rate `1e-5`, AdamW, six epochs, all completed. Cost $3.24 over 4446 GPU seconds. The $8 cap was not hit. `stop_reason` is `completed`. Best weights are `checkpoints/amir_hybrid/best` (gitignored) and the same path on volume `persian-stt-rizeh-v3`.
+Learning rate `1e-5`, AdamW, six epochs, all completed. Cost $3.24 over 4446 GPU seconds. The $8 cap was not hit. `stop_reason` is `completed`. Model v2 weights are `checkpoints/v2` (gitignored) and the same files on volume `persian-stt-rizeh-v3` at `checkpoints/amir_hybrid/best`.
 
 ### Architecture
 
