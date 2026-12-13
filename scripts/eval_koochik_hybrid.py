@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,30 @@ ZIP_DIR = ROOT / "checkpoints" / "rizeh-v1.6"
 OUT_JSON = ROOT / "experiments" / "v4_koochik_eval.json"
 
 
+def _evaluate_split(
+    clips: list[dict[str, Any]],
+    decode: Callable[[torch.Tensor], str],
+    *,
+    code_switch: bool,
+    snr_db: float | None,
+) -> dict[str, Any]:
+    refs, predictions = [], []
+    started = time.perf_counter()
+    for index, clip in enumerate(clips):
+        waveform = clip["wav_16k"].float()
+        if snr_db is not None:
+            waveform = add_gaussian_noise_snr(waveform, snr_db=snr_db, seed=100 + index)
+        predictions.append(decode(waveform))
+        refs.append(clip["text"])
+
+    results = compute_wer_cer(refs, predictions)
+    results["n"] = len(clips)
+    results["eval_seconds"] = round(time.perf_counter() - started, 2)
+    if code_switch:
+        results.update(compute_code_switch_metrics(refs, predictions))
+    return results
+
+
 @torch.inference_mode()
 def eval_hybrid_split(
     model: RizehHybridFastConformer,
@@ -36,28 +61,18 @@ def eval_hybrid_split(
     code_switch: bool = False,
     snr_db: float | None = None,
 ) -> dict[str, Any]:
-    dev = next(model.parameters()).device
-    refs, preds = [], []
-    t0 = time.perf_counter()
-    for idx, c in enumerate(clips):
-        w = c["wav_16k"].float()
-        if snr_db is not None:
-            w = add_gaussian_noise_snr(w, snr_db=snr_db, seed=100 + idx)
-        wl = torch.tensor([w.numel()], device=dev, dtype=torch.long)
+    device = next(model.parameters()).device
+
+    def decode(waveform: torch.Tensor) -> str:
+        lengths = torch.tensor([waveform.numel()], device=device, dtype=torch.long)
+        batch = waveform.unsqueeze(0).to(device)
         if beam_size > 1:
-            txt = model.decode_beam(
-                w.unsqueeze(0).to(dev), wl, att_context_size=att_context_size, beam_size=beam_size
+            return model.decode_beam(
+                batch, lengths, att_context_size=att_context_size, beam_size=beam_size
             )[0]
-        else:
-            txt = model.decode_greedy(w.unsqueeze(0).to(dev), wl, att_context_size=att_context_size)[0]
-        preds.append(txt)
-        refs.append(c["text"])
-    res = compute_wer_cer(refs, preds)
-    res["n"] = len(clips)
-    res["eval_seconds"] = round(time.perf_counter() - t0, 2)
-    if code_switch:
-        res.update(compute_code_switch_metrics(refs, preds))
-    return res
+        return model.decode_greedy(batch, lengths, att_context_size=att_context_size)[0]
+
+    return _evaluate_split(clips, decode, code_switch=code_switch, snr_db=snr_db)
 
 
 def eval_zipformer_split(
@@ -67,24 +82,10 @@ def eval_zipformer_split(
     code_switch: bool = False,
     snr_db: float | None = None,
 ) -> dict[str, Any]:
-    refs, preds = [], []
-    t0 = time.perf_counter()
-    for idx, c in enumerate(clips):
-        w = c["wav_16k"].float()
-        if snr_db is not None:
-            w = add_gaussian_noise_snr(w, snr_db=snr_db, seed=100 + idx)
-        st = None
-        for ch in w.split(2560):
-            _, st = zipf.stream_step(ch, st)
-        txt, _ = zipf.finish_stream(st)
-        preds.append(txt)
-        refs.append(c["text"])
-    res = compute_wer_cer(refs, preds)
-    res["n"] = len(clips)
-    res["eval_seconds"] = round(time.perf_counter() - t0, 2)
-    if code_switch:
-        res.update(compute_code_switch_metrics(refs, preds))
-    return res
+    def decode(waveform: torch.Tensor) -> str:
+        return zipf.transcribe(waveform, packet_samples=2560)
+
+    return _evaluate_split(clips, decode, code_switch=code_switch, snr_db=snr_db)
 
 
 def main() -> None:
@@ -96,22 +97,26 @@ def main() -> None:
 
     results: dict[str, Any] = {"device": device}
 
+    def evaluate_contexts(model: RizehHybridFastConformer, name: str) -> None:
+        for right_context in (1, 6):
+            context = [70, right_context]
+            scores = {"fleurs_clean": eval_hybrid_split(model, fleurs, att_context_size=context)}
+            if right_context == 1:
+                scores["fleurs_10db"] = eval_hybrid_split(
+                    model, fleurs, att_context_size=context, snr_db=10.0
+                )
+            scores["cv_fa_test"] = eval_hybrid_split(model, cv_fa, att_context_size=context)
+            scores["perle_100"] = eval_hybrid_split(
+                model, perle, att_context_size=context, code_switch=True
+            )
+            results[f"{name}_ctx_70_{right_context}"] = scores
+
     # 1. Step-0 Koochik 0.9
     if KOOCHIK_NEMO.exists():
         base = RizehHybridFastConformer.from_nemo(
             KOOCHIK_NEMO, extract_dir=KOOCHIK_NEMO.parent / "extracted", device=device
         )
-        results["koochik_step0_ctx_70_1"] = {
-            "fleurs_clean": eval_hybrid_split(base, fleurs, att_context_size=[70, 1]),
-            "fleurs_10db": eval_hybrid_split(base, fleurs, att_context_size=[70, 1], snr_db=10.0),
-            "cv_fa_test": eval_hybrid_split(base, cv_fa, att_context_size=[70, 1]),
-            "perle_100": eval_hybrid_split(base, perle, att_context_size=[70, 1], code_switch=True),
-        }
-        results["koochik_step0_ctx_70_6"] = {
-            "fleurs_clean": eval_hybrid_split(base, fleurs, att_context_size=[70, 6]),
-            "cv_fa_test": eval_hybrid_split(base, cv_fa, att_context_size=[70, 6]),
-            "perle_100": eval_hybrid_split(base, perle, att_context_size=[70, 6], code_switch=True),
-        }
+        evaluate_contexts(base, "koochik_step0")
         del base
         if device == "cuda":
             torch.cuda.empty_cache()
@@ -119,17 +124,7 @@ def main() -> None:
     # 2. Fine-tuned Koochik v4
     if (KOOCHIK_FT / "model.safetensors").exists():
         ft = RizehHybridFastConformer.from_pretrained(KOOCHIK_FT, device=device)
-        results["koochik_v4_ctx_70_1"] = {
-            "fleurs_clean": eval_hybrid_split(ft, fleurs, att_context_size=[70, 1]),
-            "fleurs_10db": eval_hybrid_split(ft, fleurs, att_context_size=[70, 1], snr_db=10.0),
-            "cv_fa_test": eval_hybrid_split(ft, cv_fa, att_context_size=[70, 1]),
-            "perle_100": eval_hybrid_split(ft, perle, att_context_size=[70, 1], code_switch=True),
-        }
-        results["koochik_v4_ctx_70_6"] = {
-            "fleurs_clean": eval_hybrid_split(ft, fleurs, att_context_size=[70, 6]),
-            "cv_fa_test": eval_hybrid_split(ft, cv_fa, att_context_size=[70, 6]),
-            "perle_100": eval_hybrid_split(ft, perle, att_context_size=[70, 6], code_switch=True),
-        }
+        evaluate_contexts(ft, "koochik_v4")
         results["koochik_v4_beam4_ctx_70_6"] = {
             "fleurs_30_clean": eval_hybrid_split(
                 ft, fleurs[:30], att_context_size=[70, 6], beam_size=4

@@ -38,9 +38,6 @@ DEMO_DIR = Path(__file__).resolve().parents[2] / "docs" / "demo"
 SAMPLE_RATE = 16000
 CHUNK_MS = 160
 PREROLL_MAX_SAMPLES = int(SAMPLE_RATE * 0.32)  # 320 ms onset preroll held in samples
-MIN_SPEAKER_SAMPLES = int(SAMPLE_RATE * 0.64)
-SPEAKER_WINDOW_SAMPLES = int(SAMPLE_RATE * 1.44)
-SILENCE_CHUNKS_TO_FINAL = 3
 
 PACE_PRESETS: dict[str, dict[str, Any]] = {
     "fast_160ms": {
@@ -173,39 +170,27 @@ def create_app(
     spk_cache: dict[str, SpeakerEmbedder] = {}
     current_torch_id: str | None = None
     current_torch_model: LiveSTT | None = None
-    active_stt: LiveSTT
-    if stt_model is not None:
-        active_stt = stt_model
-        init_backend = str(stt_registry[current_stt_id].get("backend", stt_backend))
-        if init_backend in ("zipformer", "stub"):
-            non_torch_stt_cache[current_stt_id] = active_stt
-        else:
-            current_torch_id = current_stt_id
-            current_torch_model = active_stt
-        model_loaded = True
-    elif stt_registry[current_stt_id].get("instance") is not None:
-        active_stt = stt_registry[current_stt_id]["instance"]
-        model_loaded = stt_registry[current_stt_id].get("backend") != "stub"
-    else:
-        active_stt = stt_registry[current_stt_id]["loader"]()
-        init_backend = str(stt_registry[current_stt_id].get("backend", stt_backend))
-        if init_backend in ("zipformer", "stub"):
-            non_torch_stt_cache[current_stt_id] = active_stt
-        else:
-            current_torch_id = current_stt_id
-            current_torch_model = active_stt
-        model_loaded = init_backend != "stub"
+    initial = stt_registry[current_stt_id]
+    current_stt_backend = str(initial.get("backend", stt_backend))
+    active_stt = stt_model if stt_model is not None else initial.get("instance")
+    model_loaded = stt_model is not None or initial.get("backend") != "stub"
+    if active_stt is None:
+        active_stt = initial["loader"]()
+        model_loaded = current_stt_backend != "stub"
 
-    current_stt_backend = str(stt_registry[current_stt_id].get("backend", stt_backend))
-    if embedder is not None:
-        active_embedder: SpeakerEmbedder = embedder
-        spk_cache[current_spk_id] = active_embedder
-    elif spk_registry[current_spk_id].get("instance") is not None:
-        active_embedder = spk_registry[current_spk_id]["instance"]
-        spk_cache[current_spk_id] = active_embedder
-    else:
-        active_embedder = spk_registry[current_spk_id]["loader"]()
-        spk_cache[current_spk_id] = active_embedder
+    # Registry-owned instances stay in the registry when the active model changes.
+    if stt_model is not None or initial.get("instance") is None:
+        if current_stt_backend in ("zipformer", "stub"):
+            non_torch_stt_cache[current_stt_id] = active_stt
+        else:
+            current_torch_id = current_stt_id
+            current_torch_model = active_stt
+
+    speaker = spk_registry[current_spk_id]
+    active_embedder = embedder if embedder is not None else speaker.get("instance")
+    if active_embedder is None:
+        active_embedder = speaker["loader"]()
+    spk_cache[current_spk_id] = active_embedder
 
     default_stt_mode = stt_frontend if enable_dsp else "raw"
     default_pace = (
@@ -216,38 +201,32 @@ def create_app(
         meta: dict[str, Any], emb: SpeakerEmbedder, pace_key: str | None = None
     ) -> dict[str, Any]:
         is_onnx = isinstance(emb, (CamPlusOnnxEmbedder, SherpaSpeakerEmbedder))
-        pace = PACE_PRESETS[pace_key or default_pace]
-        thr = float(meta.get("threshold", speaker_threshold))
-        min_s = float(meta.get("min_speaker_sec", min_speaker_sec if min_speaker_sec is not None else (1.60 if is_onnx else 0.64)))
-        if speaker_window_sec is not None and pace_key is None:
-            default_win = speaker_window_sec
-        elif "speaker_window_sec" in meta and (pace_key or default_pace) == "fast_160ms":
-            default_win = float(meta["speaker_window_sec"])
-        else:
-            default_win = float(pace["speaker_window_sec"]) if is_onnx else 1.44
-        if silence_end_sec is not None and pace_key is None:
-            default_sil = silence_end_sec
-        elif "silence_end_sec" in meta and (pace_key or default_pace) == "fast_160ms":
-            default_sil = float(meta["silence_end_sec"])
-        else:
-            default_sil = float(pace["silence_end_sec"]) if is_onnx else 0.48
-        win_s = float(meta.get("speaker_window_sec", default_win) if (pace_key is None and default_pace == "fast_160ms") else default_win)
-        sil_s = float(meta.get("silence_end_sec", default_sil) if (pace_key is None and default_pace == "fast_160ms") else default_sil)
-        mgn = float(meta.get("new_speaker_margin", new_speaker_margin if new_speaker_margin is not None else (0.08 if is_onnx else 0.04)))
-        conf = int(meta.get("confirm_chunks", confirm_chunks))
-        nconf = int(meta.get("new_speaker_confirm_chunks", new_speaker_confirm_chunks if new_speaker_confirm_chunks is not None else (3 if is_onnx else confirm_chunks)))
-        spk_fe = str(meta.get("speaker_frontend", speaker_frontend)) if enable_dsp else "raw"
+        pace = pace_key or default_pace
+
+        def duration(key: str, override: float | None, fallback: float) -> float:
+            if pace == "fast_160ms" and key in meta:
+                return float(meta[key])
+            if pace_key is None and override is not None:
+                return float(override)
+            return float(PACE_PRESETS[pace][key]) if is_onnx else fallback
+
+        minimum = min_speaker_sec if min_speaker_sec is not None else (1.60 if is_onnx else 0.64)
+        margin = new_speaker_margin if new_speaker_margin is not None else (0.08 if is_onnx else 0.04)
+        confirmations = new_speaker_confirm_chunks
+        if confirmations is None:
+            confirmations = 3 if is_onnx else confirm_chunks
+
         return {
             "label": str(meta.get("label", speaker_model_name)),
             "is_onnx": is_onnx,
-            "threshold": thr,
-            "min_speaker_sec": min_s,
-            "speaker_window_sec": win_s,
-            "silence_end_sec": sil_s,
-            "new_speaker_margin": mgn,
-            "confirm_chunks": conf,
-            "new_speaker_confirm_chunks": nconf,
-            "speaker_frontend": spk_fe,
+            "threshold": float(meta.get("threshold", speaker_threshold)),
+            "min_speaker_sec": float(meta.get("min_speaker_sec", minimum)),
+            "speaker_window_sec": duration("speaker_window_sec", speaker_window_sec, 1.44),
+            "silence_end_sec": duration("silence_end_sec", silence_end_sec, 0.48),
+            "new_speaker_margin": float(meta.get("new_speaker_margin", margin)),
+            "confirm_chunks": int(meta.get("confirm_chunks", confirm_chunks)),
+            "new_speaker_confirm_chunks": int(meta.get("new_speaker_confirm_chunks", confirmations)),
+            "speaker_frontend": str(meta.get("speaker_frontend", speaker_frontend)) if enable_dsp else "raw",
         }
 
     def _make_diarizer(emb: SpeakerEmbedder, params: dict[str, Any]) -> StreamingSpeakerDiarizer:
@@ -463,26 +442,104 @@ def create_app(
                 payload["viz"] = viz
             return payload
 
-        def _spk_fields(dec: SpeakerDecision) -> dict[str, Any]:
-            return {
-                "speaker_id": dec.speaker_id,
-                "is_same_speaker": dec.is_same_speaker,
-                "is_new_speaker": dec.is_new_speaker,
-                "similarity": dec.similarity,
-            }
+        async def _send_transcript(
+            kind: str, text: str, decision: SpeakerDecision, rms: float, snr_db: float,
+            viz: dict[str, Any] | None, proc_ms: float,
+        ) -> None:
+            payload = _base_payload(kind, rms, snr_db, viz, proc_ms)
+            payload.update(
+                speaker_id=decision.speaker_id,
+                is_same_speaker=decision.is_same_speaker,
+                is_new_speaker=decision.is_new_speaker,
+                similarity=decision.similarity,
+                text=text,
+            )
+            await websocket.send_json(payload)
 
         async def _finish_turn(
-            rms: float, snr_db: float, proc_ms: float, viz: dict[str, Any] | None = None
+            rms: float = 0.0, snr_db: float = 0.0, proc_ms: float = 0.0,
+            viz: dict[str, Any] | None = None, decision: SpeakerDecision | None = None,
         ) -> None:
             nonlocal stt_state, last_text
-            final_text = _finish_stt_stream(sess_stt, stt_state, last_text, sess_chunk_frames)
-            dec = diarizer.flush_turn()
-            payload = _base_payload("final", rms, snr_db, viz, proc_ms)
-            payload.update(_spk_fields(dec))
-            payload["text"] = final_text
-            await websocket.send_json(payload)
+            text = _finish_stt_stream(sess_stt, stt_state, last_text, sess_chunk_frames)
+            # An automatic endpoint has already flushed the diarizer.
+            if decision is None:
+                decision = diarizer.flush_turn()
+            await _send_transcript("final", text, decision, rms, snr_db, viz, proc_ms)
             stt_state = None
             last_text = ""
+
+        async def _configure(cmd: dict[str, Any]) -> None:
+            nonlocal active_stt_frontend, stt_state, last_text, diarizer
+            nonlocal sess_stt_id, sess_stt, sess_stt_backend, sess_pace_id, sess_chunk_frames
+            nonlocal sess_spk_id, sess_embedder, sess_spk_params
+
+            mode = str(cmd.get("stt_frontend", active_stt_frontend))
+            if mode in ("raw", "hpf", "full"):
+                active_stt_frontend = mode if enable_dsp else "raw"
+
+            if cmd.get("stt_model") is not None:
+                model_id = str(cmd["stt_model"])
+                if model_id not in stt_registry:
+                    await websocket.send_json({"type": "error", "error": f"Unknown stt_model {model_id!r}"})
+                    return
+                if diarizer.voiced_total > 0 and stt_state is not None:
+                    await _finish_turn()
+                sess_stt_id, sess_stt, sess_stt_backend = await loop.run_in_executor(
+                    pool, _select_stt, model_id
+                )
+                stt_state = None
+                last_text = ""
+
+            if cmd.get("speaker_model") is not None:
+                speaker_id = str(cmd["speaker_model"])
+                if speaker_id not in spk_registry:
+                    await websocket.send_json({"type": "error", "error": f"Unknown speaker_model {speaker_id!r}"})
+                    return
+                sess_spk_id, sess_embedder, _ = await loop.run_in_executor(
+                    pool, _select_speaker, speaker_id
+                )
+                with model_lock:
+                    sess_spk_params = _spk_params(spk_registry[sess_spk_id], sess_embedder, sess_pace_id)
+                diarizer = _make_diarizer(sess_embedder, sess_spk_params)
+
+            if cmd.get("pace_preset") is not None:
+                pace = str(cmd["pace_preset"])
+                if pace not in PACE_PRESETS:
+                    await websocket.send_json({"type": "error", "error": f"Invalid pace_preset {pace!r}"})
+                    return
+                if diarizer.voiced_total > 0 and stt_state is not None:
+                    await _finish_turn()
+                sess_pace_id = pace
+                sess_chunk_frames = int(PACE_PRESETS[pace]["chunk_frames"])
+                with model_lock:
+                    sess_spk_params = _spk_params(spk_registry[sess_spk_id], sess_embedder, pace)
+                diarizer.silence_end_samples = max(1, int(SAMPLE_RATE * sess_spk_params["silence_end_sec"]))
+                diarizer.win_samples = max(
+                    diarizer.min_samples, int(SAMPLE_RATE * sess_spk_params["speaker_window_sec"])
+                )
+
+            sess_meta = stt_registry[sess_stt_id]
+            spk_meta_s = spk_registry[sess_spk_id]
+            await websocket.send_json(
+                {
+                    "type": "config",
+                    "stt_frontend": active_stt_frontend,
+                    "stt_model_id": sess_stt_id,
+                    "stt_backend": sess_stt_backend,
+                    "arch_summary": str(sess_meta.get("arch_summary", sess_stt_backend)),
+                    "device": str(sess_meta.get("device", "auto")),
+                    "speaker_model_id": sess_spk_id,
+                    "speaker_model": sess_spk_params["label"],
+                    "speaker_arch_summary": str(
+                        spk_meta_s.get("arch_summary", sess_spk_params["label"])
+                    ),
+                    "speaker_threshold": sess_spk_params["threshold"],
+                    "speaker_frontend": sess_spk_params["speaker_frontend"],
+                    "pace_preset": sess_pace_id,
+                    "stt_chunk_ms": int(PACE_PRESETS[sess_pace_id]["chunk_ms"]),
+                }
+            )
 
         try:
             while True:
@@ -507,81 +564,10 @@ def create_app(
                         await websocket.send_json({"type": "reset", "status": "ok"})
                     elif action == "finish":
                         if diarizer.voiced_total:
-                            await _finish_turn(0.0, 0.0, 0.0)
+                            await _finish_turn()
                         await websocket.send_json({"type": "stopped"})
                     elif action == "config":
-                        mode = str(cmd.get("stt_frontend", active_stt_frontend))
-                        if mode in ("raw", "hpf", "full"):
-                            active_stt_frontend = mode if enable_dsp else "raw"
-                        if cmd.get("stt_model") is not None:
-                            req_stt = str(cmd["stt_model"])
-                            if req_stt in stt_registry:
-                                if diarizer.voiced_total > 0 and stt_state is not None:
-                                    await _finish_turn(0.0, 0.0, 0.0)
-                                sess_stt_id, sess_stt, sess_stt_backend = await loop.run_in_executor(
-                                    pool, _select_stt, req_stt
-                                )
-                                stt_state = None
-                                last_text = ""
-                            else:
-                                await websocket.send_json({"type": "error", "error": f"Unknown stt_model {req_stt!r}"})
-                                continue
-                        if cmd.get("speaker_model") is not None:
-                            req_spk = str(cmd["speaker_model"])
-                            if req_spk in spk_registry:
-                                sess_spk_id, sess_embedder, sess_spk_params = await loop.run_in_executor(
-                                    pool, _select_speaker, req_spk
-                                )
-                                with model_lock:
-                                    sess_spk_params = _spk_params(
-                                        spk_registry[sess_spk_id], sess_embedder, sess_pace_id
-                                    )
-                                diarizer = _make_diarizer(sess_embedder, sess_spk_params)
-                            else:
-                                await websocket.send_json({"type": "error", "error": f"Unknown speaker_model {req_spk!r}"})
-                                continue
-                        if cmd.get("pace_preset") is not None:
-                            req_pace = str(cmd["pace_preset"])
-                            if req_pace in PACE_PRESETS:
-                                if diarizer.voiced_total > 0 and stt_state is not None:
-                                    await _finish_turn(0.0, 0.0, 0.0)
-                                sess_pace_id = req_pace
-                                sess_chunk_frames = int(PACE_PRESETS[req_pace]["chunk_frames"])
-                                with model_lock:
-                                    sess_spk_params = _spk_params(
-                                        spk_registry[sess_spk_id], sess_embedder, sess_pace_id
-                                    )
-                                diarizer.silence_end_samples = max(
-                                    1, int(SAMPLE_RATE * sess_spk_params["silence_end_sec"])
-                                )
-                                diarizer.win_samples = max(
-                                    diarizer.min_samples,
-                                    int(SAMPLE_RATE * sess_spk_params["speaker_window_sec"]),
-                                )
-                            else:
-                                await websocket.send_json({"type": "error", "error": f"Invalid pace_preset {req_pace!r}"})
-                                continue
-                        sess_meta = stt_registry[sess_stt_id]
-                        spk_meta_s = spk_registry[sess_spk_id]
-                        await websocket.send_json(
-                            {
-                                "type": "config",
-                                "stt_frontend": active_stt_frontend,
-                                "stt_model_id": sess_stt_id,
-                                "stt_backend": sess_stt_backend,
-                                "arch_summary": str(sess_meta.get("arch_summary", sess_stt_backend)),
-                                "device": str(sess_meta.get("device", "auto")),
-                                "speaker_model_id": sess_spk_id,
-                                "speaker_model": sess_spk_params["label"],
-                                "speaker_arch_summary": str(
-                                    spk_meta_s.get("arch_summary", sess_spk_params["label"])
-                                ),
-                                "speaker_threshold": sess_spk_params["threshold"],
-                                "speaker_frontend": sess_spk_params["speaker_frontend"],
-                                "pace_preset": sess_pace_id,
-                                "stt_chunk_ms": int(PACE_PRESETS[sess_pace_id]["chunk_ms"]),
-                            }
-                        )
+                        await _configure(cmd)
                     continue
 
                 raw = msg.get("bytes")
@@ -594,8 +580,6 @@ def create_app(
                 t0 = time.perf_counter()
                 pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
                 raw_wav = torch.from_numpy(pcm)
-                if raw_wav.numel() == 0:
-                    continue
 
                 spk_fe = sess_spk_params["speaker_frontend"]
                 # Stage 1: Decoupled DSP frontends (full -> VAD + viz; hpf/raw/full -> STT & speaker)
@@ -604,16 +588,9 @@ def create_app(
                     hpf_wav = hpf_enh.process_chunk(raw_wav, include_viz=False).clean_wav
                     vad_wav = den_full.clean_wav
                     rms, snr_db, den_viz = den_full.clean_rms, den_full.est_snr_db, den_full.viz
-                    stt_wav = (
-                        raw_wav
-                        if active_stt_frontend == "raw"
-                        else (hpf_wav if active_stt_frontend == "hpf" else vad_wav)
-                    )
-                    spk_wav = (
-                        raw_wav
-                        if spk_fe == "raw"
-                        else (vad_wav if spk_fe == "full" else hpf_wav)
-                    )
+                    signals = {"raw": raw_wav, "hpf": hpf_wav, "full": vad_wav}
+                    stt_wav = signals.get(active_stt_frontend, vad_wav)
+                    spk_wav = signals.get(spk_fe, hpf_wav)
                 else:
                     vad_wav = stt_wav = spk_wav = raw_wav
                     rms = float(raw_wav.pow(2).mean().sqrt())
@@ -623,68 +600,48 @@ def create_app(
                 # Stage 2: Speech gating on full denoised signal
                 is_speech = voice_activity(vad_wav) if voice_activity is not None else rms >= vad_rms_threshold
 
-                if is_speech:
-                    speech = torch.cat((*preroll, stt_wav)) if preroll else stt_wav
+                if not is_speech and not diarizer.voiced_total:
+                    if voice_activity is not None:
+                        _push_preroll(stt_wav)
+                    await websocket.send_json(_base_payload("silence", rms, snr_db, den_viz))
+                    continue
+
+                # Keep short pauses in the recognizer's timeline. Only STT gets pre-roll.
+                speech = stt_wav
+                if is_speech and preroll:
+                    speech = torch.cat((*preroll, stt_wav))
                     preroll.clear()
                     preroll_samples = 0
 
-                    # Stage 3: Parallel Streaming STT + Per-Chunk Diarizer
-                    stt_fut = loop.run_in_executor(
+                (next_text, next_state), step = await asyncio.gather(
+                    loop.run_in_executor(
                         pool, _step_stt_stream, sess_stt, speech, stt_state, sess_chunk_frames
-                    )
-                    diar_fut = loop.run_in_executor(pool, diarizer.process, spk_wav, True)
-                    (next_text, next_state), spk_step = await asyncio.gather(stt_fut, diar_fut)
-
-                    if spk_step.switched_from is not None:
-                        proc_ms = (time.perf_counter() - t0) * 1000.0
-                        fin_payload = _base_payload("final", rms, snr_db, den_viz, proc_ms)
-                        fin_payload.update(
-                            {
-                                "speaker_id": spk_step.switched_from,
-                                "is_same_speaker": True,
-                                "is_new_speaker": False,
-                                "similarity": spk_step.decision.similarity if spk_step.decision else 0.0,
-                                "text": _finish_stt_stream(
-                                    sess_stt, stt_state, last_text, sess_chunk_frames
-                                ),
-                            }
-                        )
-                        await websocket.send_json(fin_payload)
-                        next_text, next_state = await loop.run_in_executor(
-                            pool, _step_stt_stream, sess_stt, stt_wav, None, sess_chunk_frames
-                        )
-
+                    ),
+                    loop.run_in_executor(pool, diarizer.process, spk_wav, is_speech),
+                )
+                decision = step.decision or SpeakerDecision("Speaker …", True, False, 0.0)
+                if not is_speech:
                     last_text, stt_state = next_text, next_state
-                    proc_ms = (time.perf_counter() - t0) * 1000.0
-                    part_payload = _base_payload("partial", rms, snr_db, den_viz, proc_ms)
-                    dec = spk_step.decision or SpeakerDecision("Speaker …", True, False, 0.0)
-                    part_payload.update(_spk_fields(dec))
-                    part_payload["text"] = last_text
-                    await websocket.send_json(part_payload)
-                else:
-                    if diarizer.voiced_total > 0:
-                        stt_fut = loop.run_in_executor(
-                            pool, _step_stt_stream, sess_stt, stt_wav, stt_state, sess_chunk_frames
-                        )
-                        diar_fut = loop.run_in_executor(pool, diarizer.process, spk_wav, False)
-                        (last_text, stt_state), spk_step = await asyncio.gather(stt_fut, diar_fut)
-                        if spk_step.turn_ended:
-                            proc_ms = (time.perf_counter() - t0) * 1000.0
-                            fin_text = _finish_stt_stream(
-                                sess_stt, stt_state, last_text, sess_chunk_frames
-                            )
-                            fin_payload = _base_payload("final", rms, snr_db, den_viz, proc_ms)
-                            dec = spk_step.decision or SpeakerDecision("Speaker …", True, False, 0.0)
-                            fin_payload.update(_spk_fields(dec))
-                            fin_payload["text"] = fin_text
-                            await websocket.send_json(fin_payload)
-                            stt_state = None
-                            last_text = ""
-                            continue
-                    elif voice_activity is not None:
-                        _push_preroll(stt_wav)
+                    if step.turn_ended:
+                        elapsed = (time.perf_counter() - t0) * 1000.0
+                        await _finish_turn(rms, snr_db, elapsed, den_viz, decision)
+                    else:
+                        await websocket.send_json(_base_payload("silence", rms, snr_db, den_viz))
+                    continue
 
-                    await websocket.send_json(_base_payload("silence", rms, snr_db, den_viz))
+                if step.switched_from is not None:
+                    # Finish the previous voice and replay the boundary chunk for the new one.
+                    elapsed = (time.perf_counter() - t0) * 1000.0
+                    previous = SpeakerDecision(step.switched_from, True, False, decision.similarity)
+                    text = _finish_stt_stream(sess_stt, stt_state, last_text, sess_chunk_frames)
+                    await _send_transcript("final", text, previous, rms, snr_db, den_viz, elapsed)
+                    next_text, next_state = await loop.run_in_executor(
+                        pool, _step_stt_stream, sess_stt, stt_wav, None, sess_chunk_frames
+                    )
+
+                last_text, stt_state = next_text, next_state
+                elapsed = (time.perf_counter() - t0) * 1000.0
+                await _send_transcript("partial", last_text, decision, rms, snr_db, den_viz, elapsed)
         except WebSocketDisconnect:
             return
         finally:

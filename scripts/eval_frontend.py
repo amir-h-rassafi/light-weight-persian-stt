@@ -45,12 +45,8 @@ def eval_zipformer(clips: list[dict[str, Any]], mode: str, *, snr_db: float | No
         if snr_db is not None:
             w = add_white_noise_snr(w, snr_db, seed=100 + idx)
         proc = apply_frontend(w, mode)
-        st = None
-        for ch in proc.split(5120):
-            _, st = zipf.stream_step(ch, st)
-        txt, _ = zipf.finish_stream(st)
         refs.append(c["text"])
-        hyps.append(txt)
+        hyps.append(zipf.transcribe(proc, packet_samples=5120))
     res = compute_wer_cer(refs, hyps)
     res["n"] = len(clips)
     return res

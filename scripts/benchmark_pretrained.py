@@ -22,14 +22,10 @@ def load_zipformer(root: Path):
 
     model = ZipformerStream(root)
 
-    def decode(wav):
-        state = None
-        for packet in wav.split(640):
-            _, state = model.stream_step(packet, state)
-        text, _ = model.finish_stream(state)
-        return text
+    def decode(wavs):
+        return [model.transcribe(wav, packet_samples=640) for wav in wavs]
 
-    return lambda wavs: [decode(wav) for wav in wavs]
+    return decode
 
 
 def load_whisper(root: Path):

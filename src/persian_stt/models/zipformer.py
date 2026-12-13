@@ -20,6 +20,14 @@ class ZipformerStream:
             max_active_paths=4,
         )
 
+    def transcribe(self, waveform: torch.Tensor, *, packet_samples: int) -> str:
+        """Replay one complete clip at the benchmark's packet size."""
+        state = None
+        for packet in waveform.split(packet_samples):
+            _, state = self.stream_step(packet, state)
+        text, _ = self.finish_stream(state)
+        return text
+
     def _decode_ready(self, state):
         while self.recognizer.is_ready(state):
             self.recognizer.decode_stream(state)
