@@ -15,9 +15,9 @@ const WIN_LEN = 400;
 const PREROLL_CHUNKS = 2; // 320 ms
 
 const PACE_MAP = {
-  fast_160ms: { chunkFrames: 2, silenceEndSamples: 1280 * 16 },     // 1.28 s
-  slow_240ms: { chunkFrames: 3, silenceEndSamples: 1280 * 24 },     // 1.92 s
-  accurate_560ms: { chunkFrames: 7, silenceEndSamples: 1280 * 30 }, // 2.40 s
+  fast_160ms: { chunkFrames: 2, windowSamples: 30720, silenceEndSamples: 1280 * 16 },     // 1.28 s
+  slow_240ms: { chunkFrames: 3, windowSamples: 56320, silenceEndSamples: 1280 * 24 },     // 1.92 s
+  accurate_560ms: { chunkFrames: 7, windowSamples: 64000, silenceEndSamples: 1280 * 30 }, // 2.40 s
 };
 
 // Precompute bit-reversal & twiddle tables for 512-point radix-2 FFT
@@ -657,6 +657,8 @@ if (typeof module !== "undefined" && module.exports) {
     decodePieces,
     fft512Power,
   };
+} else if (typeof self !== "undefined" && self.name === "wespeaker") {
+  importScripts("./ort/ort.wasm.min.js", "./browser_speaker.js");
 } else if (typeof self !== "undefined" && typeof importScripts === "function") {
   importScripts("./ort/ort.wasm.min.js");
 
@@ -671,7 +673,85 @@ if (typeof module !== "undefined" && module.exports) {
   let silenceSamples = 0;
   let msgQueue = Promise.resolve();
 
-  async function initEngine({ baseUrl, pace_preset, stt_frontend }) {
+  // PCM and controls share msgQueue, so the speaker worker has one request in flight.
+  let speakerWorker = null;
+  let voiceWindow = new Float32Array(0);
+  let sinceMatch = 0;
+  let speakerCount = 0;
+  let speaker = null;
+
+  function clearWindow() {
+    voiceWindow = new Float32Array(0);
+    sinceMatch = 0;
+  }
+
+  function speakerFields(final = false) {
+    if (!speakerWorker) return { speaker_id: "Speaker 1", similarity: 1, num_speakers: 1, max_speakers: 1 };
+    return {
+      speaker_id: speaker?.speaker_id || (final ? "Speaker unknown" : "Speaker …"),
+      similarity: speaker?.similarity ?? 0,
+      num_speakers: speakerCount, max_speakers: 20,
+    };
+  }
+
+  function disableSpeaker(error) {
+    speakerWorker?.terminate();
+    speakerWorker = null;
+    clearWindow();
+    speaker = null;
+    speakerCount = 0;
+    if (error) self.postMessage({ type: "speaker_error", error: String(error.message || error) });
+  }
+
+  async function speakerRequest(action, wav) {
+    if (!speakerWorker) return;
+    try {
+      const result = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Speaker worker timeout")), action === "init" ? 60000 : 5000);
+        speakerWorker.onmessage = ({ data }) => {
+          clearTimeout(timer);
+          if (data.error) reject(new Error(data.error));
+          else resolve(data);
+        };
+        speakerWorker.onerror = event => {
+          clearTimeout(timer);
+          reject(new Error(event.message || "Speaker worker failed"));
+        };
+        speakerWorker.postMessage({ action, wav });
+      });
+      return result.decision;
+    } catch (error) {
+      disableSpeaker(error);
+    }
+  }
+
+  async function configureSpeaker(model) {
+    if (model !== "wespeaker") {
+      disableSpeaker();
+    } else if (!speakerWorker) {
+      try {
+        speakerWorker = new Worker("./browser_stt_worker.js", { name: "wespeaker" });
+        await speakerRequest("init");
+      } catch (error) {
+        disableSpeaker(error);
+      }
+    }
+  }
+
+  async function matchSpeaker(wav) {
+    if (!speakerWorker) return;
+    const maxSamples = PACE_MAP[pacePreset].windowSamples;
+    const combined = new Float32Array(voiceWindow.length + wav.length);
+    combined.set(voiceWindow);
+    combined.set(wav, voiceWindow.length);
+    voiceWindow = combined.subarray(Math.max(0, combined.length - maxSamples));
+    sinceMatch += wav.length;
+    if (voiceWindow.length < 15360 || sinceMatch < 5120) return;
+    sinceMatch = 0;
+    return speakerRequest("match", voiceWindow);
+  }
+
+  async function initEngine({ baseUrl, pace_preset, stt_frontend, speaker_model }) {
     if (pace_preset && PACE_MAP[pace_preset]) pacePreset = pace_preset;
     if (stt_frontend) dsp.mode = stt_frontend;
 
@@ -754,6 +834,10 @@ if (typeof module !== "undefined" && module.exports) {
       melWin400
     );
     vad = new SileroVadSession(ort, vadSess);
+    if (speaker_model === "wespeaker") {
+      self.postMessage({ type: "speaker_loading" });
+      await configureSpeaker(speaker_model);
+    }
     self.postMessage({ type: "ready", threads, stt_model_id: "amir_hybrid_onnx_int8" });
   }
 
@@ -773,13 +857,22 @@ if (typeof module !== "undefined" && module.exports) {
       rms: dRes.cleanRms,
       snr_db: dRes.snrDb,
       viz: dRes.viz,
-      speaker_id: "Speaker 1",
-      similarity: 1.0,
-      num_speakers: 1,
-      max_speakers: 1,
+      ...speakerFields(),
     };
 
     if (isSpeech) {
+      const decision = await matchSpeaker(dRes.vadWav);
+      if (decision) {
+        if (speaker && speaker.speaker_id !== decision.speaker_id && sttState) {
+          const previous = await engine.finishStream(sttState, { chunkFrames: pace.chunkFrames });
+          self.postMessage({ ...base, type: "final", text: previous.text, boundary: true });
+          sttState = null;
+          voiceWindow = voiceWindow.slice(-15360);
+        }
+        speaker = decision;
+        speakerCount = decision.num_speakers;
+      }
+      Object.assign(base, speakerFields());
       let feedWav = dRes.sttWav;
       if (preroll.length > 0) {
         let len = feedWav.length;
@@ -812,6 +905,10 @@ if (typeof module !== "undefined" && module.exports) {
 
     if (inSpeech) {
       silenceSamples += raw.length;
+      if (silenceSamples >= 7680 && voiceWindow.length) {
+        clearWindow();
+        await speakerRequest("pause");
+      }
       if (silenceSamples >= pace.silenceEndSamples) {
         const fin = await engine.finishStream(sttState, { chunkFrames: pace.chunkFrames });
         sttState = null;
@@ -819,10 +916,12 @@ if (typeof module !== "undefined" && module.exports) {
         silenceSamples = 0;
         self.postMessage({
           ...base,
+          ...speakerFields(true),
           type: "final",
           text: fin.text,
           chunk_proc_ms: +(performance.now() - t0).toFixed(2),
         });
+        speaker = null;
         return;
       }
       const step = await engine.streamStep(dRes.sttWav, sttState, { chunkFrames: pace.chunkFrames });
@@ -855,20 +954,23 @@ if (typeof module !== "undefined" && module.exports) {
         self.postMessage({
           type: "final",
           text: fin.text,
-          speaker_id: "Speaker 1",
-          similarity: 1.0,
+          ...speakerFields(true),
           stt_model_id: "amir_hybrid_onnx_int8",
         });
       }
     }
+    clearWindow();
+    speaker = null;
+    preroll = [];
+    await speakerRequest(action === "reset" ? "reset" : "pause");
     if (action === "reset") {
+      speakerCount = 0;
       dsp.reset();
       if (vad) vad.reset();
-      preroll = [];
       inSpeech = false;
       silenceSamples = 0;
       sttState = null;
-      self.postMessage({ type: "reset", max_speakers: 1 });
+      self.postMessage({ type: "reset", max_speakers: speakerWorker ? 20 : 1 });
     }
   }
 
@@ -879,10 +981,15 @@ if (typeof module !== "undefined" && module.exports) {
         if (msg.action === "init") await initEngine(msg);
         else if (msg.action === "pcm16") await processPcmChunk(msg.buffer);
         else if (msg.action === "config") {
+          if (msg.speaker_model && (msg.speaker_model === "wespeaker") !== Boolean(speakerWorker)) {
+            await finishAndReset("finish");
+            await configureSpeaker(msg.speaker_model);
+          }
           if (msg.pace_preset && PACE_MAP[msg.pace_preset]) pacePreset = msg.pace_preset;
           if (msg.stt_frontend) dsp.mode = msg.stt_frontend;
           self.postMessage({
             type: "config",
+            speaker_configured: Boolean(msg.speaker_model),
             stt_model_id: "amir_hybrid_onnx_int8",
             stt_frontend: dsp.mode,
             pace_preset: pacePreset,

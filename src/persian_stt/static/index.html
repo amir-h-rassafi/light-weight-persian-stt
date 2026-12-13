@@ -481,10 +481,10 @@
         label: spkId, threshold: activeThreshold, arch_summary: "ONNX Speaker Embedder",
       };
       const paceMeta = {
-        fast_160ms: { chunkMs: 160, ctx: "[70,1]", win: "2.88 s", pause: "1.28 s" },
+        fast_160ms: { chunkMs: 160, ctx: "[70,1]", win: "1.92 s", pause: "1.28 s" },
         slow_240ms: { chunkMs: 240, ctx: "[70,2]", win: "3.52 s", pause: "1.92 s" },
         accurate_560ms: { chunkMs: 560, ctx: "[70,6]", win: "4.00 s", pause: "2.40 s" },
-      }[paceId] || { chunkMs: 160, ctx: "[70,1]", win: "2.88 s", pause: "1.28 s" };
+      }[paceId] || { chunkMs: 160, ctx: "[70,1]", win: "1.92 s", pause: "1.28 s" };
 
       const feLabel = fe === "raw" ? "Raw Mic (0 dB)" : (fe === "hpf" ? "Band 85Hz–6.4kHz" : "Full Wiener+AGC");
       const feColor = fe === "hpf" ? "#22c55e" : (fe === "raw" ? "#38bdf8" : "#f59e0b");
@@ -567,8 +567,8 @@
         <text x="366" y="166" fill="#d8b4fe" font-size="11" font-weight="700">3B. Speaker Tracker</text>
         <text x="366" y="183" fill="#ffffff" font-size="10" font-weight="600">${escHtml(spkMeta.label)}</text>
         <text x="366" y="199" fill="#cbd5e1" font-size="8.5">${escHtml(spkMeta.arch_summary || "")}</text>
-        <text x="366" y="215" fill="#e9d5ff" font-size="9">Window: ${paceMeta.win} • Thr ≥ ${thrVal}</text>
-        <text x="366" y="231" fill="#94a3b8" font-size="8.5">Anchor + 5 Prototypes + EMA (max 20)</text>
+        <text x="366" y="215" fill="#e9d5ff" font-size="9">${spkId === "browser_single" ? "Single speaker" : `Window: ${paceMeta.win} • Thr ≥ ${thrVal}`}</text>
+        <text x="366" y="231" fill="#94a3b8" font-size="8.5">${spkId === "browser_single" ? "" : "Anchor + 5 Prototypes + EMA (max 20)"}</text>
         <text x="366" y="249" fill="#f9a8d4" font-size="8.5">Active clusters: ${liveStats.spkCount} / ${liveStats.maxSpk}</text>
 
         <!-- Output Join -->
@@ -881,7 +881,7 @@
         available_models: [
           {
             id: "amir_hybrid_onnx_int8",
-            label: "Amir Hybrid v1 ONNX INT8",
+            label: "AmirHybrid v2 ONNX INT8",
             params: "99 MB",
             backend: "onnx_wasm",
             arch_summary: "16L Stateful ONNX INT8 • Browser CPU WASM",
@@ -890,6 +890,12 @@
           },
         ],
         available_speaker_models: [
+          {
+            id: "wespeaker",
+            label: "WeSpeaker · up to 20 voices",
+            threshold: 0.30,
+            arch_summary: "ResNet34-LM · 256 dimensions",
+          },
           {
             id: "browser_single",
             label: "Single Mic (Browser Mode)",
@@ -913,6 +919,7 @@
         return;
       }
       runMode = "remote";
+      spkModelSelect.disabled = false;
       try {
         const res = await fetch(`${base}/health`);
         const ct = res.headers.get("content-type") || "";
@@ -942,8 +949,14 @@
       renderArchitectureSvg();
       if (runMode === "browser") {
         if (browserWorker && browserReady) {
+          if (patch.speaker_model === "wespeaker") {
+            startBtn.disabled = true;
+            spkModelSelect.disabled = true;
+            connBadge.textContent = "Loading WeSpeaker (26 MB)…";
+          }
           browserWorker.postMessage({
             action: "config",
+            speaker_model: patch.speaker_model,
             stt_frontend: frontendSelect.value,
             pace_preset: paceSelect.value,
           });
@@ -1075,7 +1088,7 @@
         renderArchitectureSvg();
         const spkId = msg.speaker_id || "Speaker …";
         spkBadge.textContent = `Speaker: ${displaySpk(spkId)}`;
-        if (spkId !== "Speaker …" && !knownSpeakers.has(spkId)) {
+        if (spkId !== "Speaker …" && spkId !== "Speaker unknown" && !knownSpeakers.has(spkId)) {
           knownSpeakers.add(spkId);
           renderSpeakerPills();
         }
@@ -1106,6 +1119,21 @@
         browserWorker = new Worker("./browser_stt_worker.js");
         browserWorker.onmessage = (ev) => {
           const msg = ev.data || {};
+          if (msg.type === "config" && msg.speaker_configured) {
+            spkModelSelect.disabled = false;
+            startBtn.disabled = false;
+          }
+          if (msg.type === "speaker_loading") {
+            connBadge.textContent = "Loading WeSpeaker (26 MB)…";
+            return;
+          }
+          if (msg.type === "speaker_error") {
+            spkModelSelect.value = "browser_single";
+            spkModelSelect.selectedOptions[0].textContent = "Single mic · WeSpeaker unavailable";
+            spkModelSelect.title = msg.error;
+            renderArchitectureSvg();
+            return;
+          }
           if (msg.type === "progress") {
             connBadge.textContent = `Loading ${msg.pct}% (${msg.loadedMb}/${msg.totalMb} MB)…`;
             connBadge.className = "pill warn";
@@ -1123,7 +1151,7 @@
             if (!browserReady) reject(new Error(msg.error));
             return;
           }
-          if (msg.type === "partial" || msg.type === "final" || msg.type === "silence") {
+          if (!msg.boundary && ["partial", "final", "silence"].includes(msg.type)) {
             browserPending = Math.max(0, browserPending - 1);
           }
           handleServerMsg(msg);
@@ -1135,6 +1163,7 @@
         browserWorker.postMessage({
           action: "init",
           baseUrl: "./models/amir-v1",
+          speaker_model: spkModelSelect.value,
           pace_preset: paceSelect.value,
           stt_frontend: frontendSelect.value,
         });
@@ -1279,6 +1308,7 @@
 
       if (runMode === "browser") {
         try {
+          spkModelSelect.disabled = true;
           await ensureBrowserWorker();
           browserPending = 0;
           stopBtn.disabled = false;
@@ -1287,6 +1317,7 @@
         } catch (err) {
           cleanupCapture();
           startBtn.disabled = false;
+          spkModelSelect.disabled = false;
           connBadge.textContent = `Browser STT error: ${err.message}`;
           connBadge.className = "pill warn";
         }
@@ -1341,6 +1372,7 @@
       stopBtn.disabled = true;
       cleanupCapture();
       if (runMode === "browser") {
+        spkModelSelect.disabled = false;
         if (browserWorker && browserReady) browserWorker.postMessage({ action: "finish" });
         startBtn.disabled = false;
         liveStats.state = "idle";
@@ -1360,7 +1392,7 @@
     resetBtn.onclick = () => {
       if (runMode === "browser") {
         if (browserWorker && browserReady) browserWorker.postMessage({ action: "reset" });
-        else handleServerMsg({ type: "reset", max_speakers: 1 });
+        else handleServerMsg({ type: "reset", max_speakers: spkModelSelect.value === "wespeaker" ? 20 : 1 });
       } else if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ action: "reset" }));
       } else {

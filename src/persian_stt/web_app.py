@@ -352,6 +352,12 @@ def create_app(
             media_type="application/javascript",
         )
 
+    async def speaker_worker(_: Any) -> Response:
+        return Response(
+            (STATIC_DIR / "browser_speaker.js").read_text(encoding="utf-8"),
+            media_type="application/javascript",
+        )
+
     async def health(_: Any) -> JSONResponse:
         return JSONResponse(_status_snapshot())
 
@@ -650,6 +656,7 @@ def create_app(
     routes: list[Any] = [
         Route("/", index),
         Route("/browser_stt_worker.js", browser_worker),
+        Route("/browser_speaker.js", speaker_worker),
         Route("/health", health),
         Route("/api/config", api_config, methods=["POST"]),
         WebSocketRoute("/ws/live", ws_live),

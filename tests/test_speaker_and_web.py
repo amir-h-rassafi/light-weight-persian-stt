@@ -361,6 +361,8 @@ def test_selectable_stt_and_speaker_models_via_api_and_ws() -> None:
     static_ui = Path("src/persian_stt/static/index.html").read_text(encoding="utf-8")
     gh_pages_ui = Path("docs/demo/index.html").read_text(encoding="utf-8")
     assert static_ui == gh_pages_ui
+    for worker in ("browser_stt_worker.js", "browser_speaker.js"):
+        assert client.get(f"/{worker}").content == (Path("docs/demo") / worker).read_bytes()
 
     bad = client.post("/api/config", json={"stt_model": "missing"})
     assert bad.status_code == 400

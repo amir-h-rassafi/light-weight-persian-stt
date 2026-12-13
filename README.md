@@ -1,6 +1,6 @@
 # Lightweight Persian STT
 
-[Open Live Studio](https://stt.rassafi.com) and allow microphone access for real-time Persian captions. The browser runs AmirHybrid v2 locally. Connect a server for speaker labels.
+[Open Live Studio](https://stt.rassafi.com) and allow microphone access for real-time Persian captions. The browser runs AmirHybrid v2 and optional WeSpeaker tracking locally.
 
 ## Run the server locally
 
@@ -24,7 +24,9 @@ flowchart TD
     WS --> Speaker["WeSpeaker · up to 20 speakers"]
     ASR --> Turns["Speaker turns"]
     Speaker --> Turns
-    ONNX --> UI["Live Studio"]
+    Worker --> LocalSpeaker["WeSpeaker worker"]
+    LocalSpeaker --> UI["Live Studio"]
+    ONNX --> UI
     Turns --> UI
 ```
 

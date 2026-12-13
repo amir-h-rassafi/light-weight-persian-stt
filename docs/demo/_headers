@@ -10,8 +10,14 @@
 /browser_stt_worker.js
   Cache-Control: no-cache
 
-/models/*
+/browser_speaker.js
+  Cache-Control: no-cache
+
+/models/amir-v1/*
   Cache-Control: public, max-age=31536000, immutable
+
+/models/speaker/manifest.json
+  Cache-Control: no-cache
 
 /ort/*
   Cache-Control: public, max-age=31536000, immutable

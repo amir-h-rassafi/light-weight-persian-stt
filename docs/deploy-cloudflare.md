@@ -10,8 +10,8 @@ uv run python scripts/prepare_browser_models.py
 npx wrangler deploy
 ```
 
-The packaging script splits the encoder into 20 MiB files and adds the WebAssembly runtime. Keep the [isolation headers](demo/_headers) and [asset directory](../wrangler.jsonc) together.
+Place `wespeaker_en_voxceleb_resnet34_LM.onnx` under `checkpoints/speaker/` to enable local speaker labels. The packaging script splits the encoder and speaker model into shards of at most 20 MiB and adds the WebAssembly runtime. Keep the [isolation headers](demo/_headers) and [asset directory](../wrangler.jsonc) together.
 
 ## Optional server
 
-For speaker labels, start the local server and run `cloudflared tunnel --url http://127.0.0.1:8000`. Paste the generated HTTPS address into **Backend** in Studio.
+For server inference, start the local server and run `cloudflared tunnel --url http://127.0.0.1:8000`. Paste the generated HTTPS address into **Backend** in Studio.
