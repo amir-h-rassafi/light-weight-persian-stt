@@ -1,0 +1,95 @@
+{
+  "arch_id": "amir_hybrid",
+  "start": "checkpoints/amir_hybrid/best",
+  "labels": "human srezas/farsi_voice_dataset common_voice_17 train + fleurs_fa_ir train",
+  "excluded": "youtube config, fleurs config, fleurs test, common voice dev/test text",
+  "model_teacher": null,
+  "reference_wer_on_gate": 7.36,
+  "dev": "fleurs_fa_ir test limit 100",
+  "fleurs100_gate": {
+    "split": "fleurs_fa_ir test",
+    "n": 100,
+    "normalizer": "normalize_for_wer",
+    "wer_limit": 7.0,
+    "wer_norm": 12.9,
+    "pass": false
+  },
+  "dev_clips": 100,
+  "fleurs_train_clips": 3013,
+  "fleurs_repeat": 4,
+  "cv_kept_clips": 65586,
+  "cv_source_rows": 131862,
+  "decoded_hours": 602.32,
+  "params_m": 63.74,
+  "best_wer": null,
+  "saved": false,
+  "history": [
+    {
+      "epoch": 0,
+      "role": "amir_hybrid_best",
+      "wer_norm": 12.5,
+      "cer_norm": 4.24,
+      "empty": 0
+    },
+    {
+      "epoch": 1,
+      "steps": 9295,
+      "loss": 3.6893,
+      "wer_norm": 13.06,
+      "cer_norm": 4.49,
+      "empty": 0,
+      "decoded_hours": 100.39
+    },
+    {
+      "epoch": 2,
+      "steps": 9295,
+      "loss": 3.4387,
+      "wer_norm": 13.26,
+      "cer_norm": 4.53,
+      "empty": 0,
+      "decoded_hours": 200.77
+    },
+    {
+      "epoch": 3,
+      "steps": 9295,
+      "loss": 3.2778,
+      "wer_norm": 12.74,
+      "cer_norm": 4.38,
+      "empty": 0,
+      "decoded_hours": 301.16
+    },
+    {
+      "epoch": 4,
+      "steps": 9295,
+      "loss": 3.1529,
+      "wer_norm": 12.9,
+      "cer_norm": 4.41,
+      "empty": 0,
+      "decoded_hours": 401.54
+    },
+    {
+      "epoch": 5,
+      "steps": 9295,
+      "loss": 3.0209,
+      "wer_norm": 12.9,
+      "cer_norm": 4.47,
+      "empty": 0,
+      "decoded_hours": 501.93
+    },
+    {
+      "epoch": 6,
+      "steps": 9295,
+      "loss": 2.9176,
+      "wer_norm": 12.9,
+      "cer_norm": 4.35,
+      "empty": 0,
+      "decoded_hours": 602.32
+    }
+  ],
+  "gpu_seconds": 8950.3,
+  "stop_reason": "completed",
+  "gpu_soft_cap_usd": 12.0,
+  "lr": 5e-06,
+  "init_wer": 12.5,
+  "estimated_cost_usd": 6.52
+}

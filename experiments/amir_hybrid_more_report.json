@@ -1,0 +1,49 @@
+{
+  "arch_id": "amir_hybrid",
+  "start": "checkpoints/amir_hybrid/best",
+  "labels": "human srezas/farsi_voice_dataset common_voice_17 train + fleurs_fa_ir train",
+  "excluded": "youtube config, fleurs config, fleurs test, common voice dev/test text",
+  "model_teacher": null,
+  "reference_wer_on_gate": 7.36,
+  "dev": "fleurs_fa_ir test limit 100",
+  "fleurs100_gate": {
+    "split": "fleurs_fa_ir test",
+    "n": 100,
+    "normalizer": "normalize_for_wer",
+    "wer_limit": 7.0,
+    "wer_norm": 13.93,
+    "pass": false
+  },
+  "dev_clips": 100,
+  "fleurs_train_clips": 3013,
+  "cv_kept_clips": 65586,
+  "cv_source_rows": 131862,
+  "decoded_hours": 78.67,
+  "params_m": 63.74,
+  "best_wer": null,
+  "saved": false,
+  "history": [
+    {
+      "epoch": 0,
+      "role": "amir_hybrid_best",
+      "wer_norm": 12.5,
+      "cer_norm": 4.24,
+      "empty": 0
+    },
+    {
+      "epoch": 1,
+      "steps": 8458,
+      "loss": 3.2879,
+      "wer_norm": 13.93,
+      "cer_norm": 4.57,
+      "empty": 0,
+      "decoded_hours": 78.67
+    }
+  ],
+  "gpu_seconds": 1484.2,
+  "stop_reason": "wer",
+  "gpu_soft_cap_usd": 16.0,
+  "lr": 1e-05,
+  "init_wer": 12.5,
+  "estimated_cost_usd": 1.08
+}
