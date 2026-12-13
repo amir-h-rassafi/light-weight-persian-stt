@@ -205,6 +205,8 @@ Same 100 FLEURS clips as `v0` at 22.40% / 6.79% and the untouched 809M model at 
 
 Learning rate `1e-5`, AdamW, six epochs, all completed. Cost $3.24 over 4446 GPU seconds. The $8 cap was not hit. `stop_reason` is `completed`. Model v2 weights are `checkpoints/v2` (gitignored) and the same files on volume `persian-stt-rizeh-v3` at `checkpoints/amir_hybrid/best`.
 
+Stateful streaming ONNX export ([`onnx_streaming.py`](../src/persian_stt/models/onnx_streaming.py), [`export_onnx.py`](../scripts/export_onnx.py), [`amir_hybrid_onnx_eval.json`](../experiments/amir_hybrid_onnx_eval.json)): FP32 bundle **242.36 MB** matches PyTorch 3/3 exact tokens (`max_log_mel_abs_diff = 3.48e-4`); dynamic `QInt8` (`encoder_step.int8.onnx` + `decoder_step.int8.onnx`) with FP32 `joint_step.onnx` totals **99.03 MB** and scores **13.77% WER / 4.44% CER** on FLEURS-100 on CPU (`14.53 ms` mean, `24.84 ms` p95 per `160 ms` chunk, `RTF = 0.0921`).
+
 ### Architecture
 
 16 layers, `d_model` 384, 6 heads of 64, FFN 1536. Convolution frontend stays 256 channels and projects 2816 → 384. Prediction LSTM and joint stay width 640. Vocab 1024, blank 1024. Measured **63.74M**. Class `AmirHybrid`. Config: [`configs/amir_hybrid.yaml`](../configs/amir_hybrid.yaml).

@@ -119,6 +119,20 @@ def build_stt_registry(
             "loader": lambda p=amir_ckpt: FastConformerCTC.from_pretrained(p, device=hw_device).eval(),
         }
 
+    amir_onnx = ROOT / "checkpoints" / "amir_hybrid_onnx"
+    if (amir_onnx / "encoder_step.int8.onnx").exists():
+        from persian_stt.models.onnx_streaming import OnnxHybridStream
+
+        registry["amir_hybrid_onnx_int8"] = {
+            "label": "v2 ONNX INT8 (CPU)",
+            "params": "63.7M INT8",
+            "backend": "amir_hybrid_onnx_int8",
+            "arch_summary": "16L Stateful ONNX INT8 (RNN-T) • Browser/CPU Ready",
+            "device": "CPU INT8 (ONNX)",
+            "license": "Apache-2.0",
+            "loader": lambda p=amir_onnx: OnnxHybridStream(p, use_int8=True),
+        }
+
     k_v4 = ROOT / "checkpoints" / "v4_koochik_hybrid_fa_en" / "latest"
     if (k_v4 / "model.safetensors").exists():
         registry["koochik_v4"] = {

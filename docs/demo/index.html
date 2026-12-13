@@ -405,9 +405,9 @@
       const saved = localStorage.getItem("persian_stt_backend");
       const raw = (backendUrlInput.value || qs || saved || "").trim().replace(/\/+$/, "");
       if (raw) return raw;
-      if (location.hostname === "stt.rassafi.com") return "https://api-stt.rassafi.com";
       if (
-        location.hostname.endsWith("github.io")
+        location.hostname === "stt.rassafi.com"
+        || location.hostname.endsWith("github.io")
         || location.hostname.endsWith("pages.dev")
         || location.hostname.endsWith("workers.dev")
       ) {
@@ -1029,16 +1029,35 @@
       }
     }
 
+    function cleanupCapture() {
+      if (captureNode) { captureNode.disconnect(); captureNode = null; }
+      if (analyser) { analyser.disconnect(); analyser = null; }
+      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    }
+
     async function setupCapture() {
+      cleanupCapture();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("Microphone API requires HTTPS or localhost");
+      }
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
       });
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: TARGET_SR });
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") {
+        await audioCtx.resume();
+      }
       const src = audioCtx.createMediaStreamSource(stream);
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 1024;
       analyser.smoothingTimeConstant = 0.45;
       src.connect(analyser);
+
+      const silentGain = audioCtx.createGain();
+      silentGain.gain.value = 0;
+      silentGain.connect(audioCtx.destination);
 
       const workletSrc = `
         class PcmChunkProcessor extends AudioWorkletProcessor {
@@ -1080,20 +1099,31 @@
         registerProcessor("pcm-chunk-processor", PcmChunkProcessor);
       `;
 
+      let workletReady = false;
       if (audioCtx.audioWorklet && window.AudioWorkletNode) {
-        const blobUrl = URL.createObjectURL(new Blob([workletSrc], { type: "application/javascript" }));
-        await audioCtx.audioWorklet.addModule(blobUrl);
-        URL.revokeObjectURL(blobUrl);
-        captureNode = new AudioWorkletNode(audioCtx, "pcm-chunk-processor", {
-          processorOptions: { inRate: audioCtx.sampleRate },
-        });
-        captureNode.port.onmessage = (ev) => {
-          if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount <= 10240) {
-            ws.send(ev.data);
+        try {
+          const blobUrl = URL.createObjectURL(new Blob([workletSrc], { type: "application/javascript" }));
+          try {
+            await audioCtx.audioWorklet.addModule(blobUrl);
+          } finally {
+            URL.revokeObjectURL(blobUrl);
           }
-        };
-        src.connect(captureNode);
-      } else {
+          captureNode = new AudioWorkletNode(audioCtx, "pcm-chunk-processor", {
+            processorOptions: { inRate: audioCtx.sampleRate },
+          });
+          captureNode.port.onmessage = (ev) => {
+            if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount <= 10240) {
+              ws.send(ev.data);
+            }
+          };
+          src.connect(captureNode);
+          captureNode.connect(silentGain);
+          workletReady = true;
+        } catch (_workletErr) {
+          workletReady = false;
+        }
+      }
+      if (!workletReady) {
         const ratio = audioCtx.sampleRate / TARGET_SR;
         let pending = [];
         captureNode = audioCtx.createScriptProcessor(4096, 1, 1);
@@ -1119,7 +1149,7 @@
           }
         };
         src.connect(captureNode);
-        captureNode.connect(audioCtx.destination);
+        captureNode.connect(silentGain);
       }
 
       lastServerFrameMs = performance.now();
@@ -1130,53 +1160,66 @@
       const wsUrl = wsEndpointFromBase(resolveBackendBase());
       if (!wsUrl) {
         backendBox.classList.remove("hidden");
-        connBadge.textContent = "Set backend URL";
+        connBadge.textContent = "Set backend URL first";
         connBadge.className = "pill warn";
         return;
       }
       startBtn.disabled = true;
-      connBadge.textContent = "Connecting…";
+      connBadge.textContent = "Starting mic…";
       connBadge.className = "pill warn";
+      let connError = null;
+      try {
+        await setupCapture();
+      } catch (err) {
+        cleanupCapture();
+        startBtn.disabled = false;
+        connBadge.textContent = `Mic error: ${err.message}`;
+        connBadge.className = "pill warn";
+        return;
+      }
+
+      connBadge.textContent = "Connecting…";
       ws = new WebSocket(wsUrl);
       ws.onmessage = (ev) => handleServerMsg(JSON.parse(ev.data));
+      ws.onerror = () => {
+        connError = "WebSocket failed — check backend URL";
+        backendBox.classList.remove("hidden");
+        connBadge.textContent = connError;
+        connBadge.className = "pill warn";
+      };
       ws.onclose = () => {
+        cleanupCapture();
         startBtn.disabled = false;
         stopBtn.disabled = true;
         liveStats.state = "idle";
         renderArchitectureSvg();
-        connBadge.textContent = "Disconnected";
-        connBadge.className = "pill";
-      };
-      ws.onopen = async () => {
-        try {
-          ws.send(JSON.stringify({
-            action: "config",
-            stt_model: modelSelect.value,
-            speaker_model: spkModelSelect.value,
-            stt_frontend: frontendSelect.value,
-            pace_preset: paceSelect.value,
-          }));
-          await setupCapture();
-          stopBtn.disabled = false;
-          connBadge.textContent = "Listening";
-          connBadge.className = "pill ok";
-        } catch (err) {
-          connBadge.textContent = `Mic error: ${err.message}`;
-          ws.close();
+        if (!connError) {
+          connBadge.textContent = "Disconnected";
+          connBadge.className = "pill";
         }
+      };
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          action: "config",
+          stt_model: modelSelect.value,
+          speaker_model: spkModelSelect.value,
+          stt_frontend: frontendSelect.value,
+          pace_preset: paceSelect.value,
+        }));
+        stopBtn.disabled = false;
+        connBadge.textContent = "Listening";
+        connBadge.className = "pill ok";
       };
     };
 
     stopBtn.onclick = () => {
       stopBtn.disabled = true;
-      if (captureNode) { captureNode.disconnect(); captureNode = null; }
-      if (analyser) { analyser.disconnect(); analyser = null; }
-      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
-      if (audioCtx) { audioCtx.close(); audioCtx = null; }
-      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      cleanupCapture();
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ action: "finish" }));
         setTimeout(() => ws && ws.close(), 180);
+      } else {
+        startBtn.disabled = false;
       }
     };
 
