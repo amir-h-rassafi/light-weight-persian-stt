@@ -13,11 +13,28 @@ uv run python scripts/run_web.py
 
 Open [localhost:8000](http://127.0.0.1:8000). The default chunk is 160 ms.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    Mic["Microphone · 16 kHz mono"] -->|Browser| Worker["Web Worker · Silero"]
+    Worker --> ONNX["AmirHybrid v2 · ONNX"]
+    Mic -->|Server| WS["WebSocket · speech detection"]
+    WS --> ASR["Streaming recognizer"]
+    WS --> Speaker["WeSpeaker · up to 20 speakers"]
+    ASR --> Turns["Speaker turns"]
+    Speaker --> Turns
+    ONNX --> UI["Live Studio"]
+    Turns --> UI
+```
+
+[Model layers and decoder](src/persian_stt/models/ARCHITECTURE.md) · [Model variants](src/persian_stt/models/ARCHITECTURE.md#model-variants) · [Speaker tracking](docs/live-mic.md#audio-and-speaker-labels)
+
 ## Accuracy
 
 On the same 100 Persian FLEURS clips, v2 scored **12.50% word error rate** in PyTorch and **13.77%** with the 99 MB browser model tested on CPU. Both produced text for every clip. The goal is below 5%.
 
-[Results](docs/experiments.md) · [Architecture](src/persian_stt/models/ARCHITECTURE.md) · [Training](docs/training-approach.md) · [Live audio](docs/live-mic.md) · [Cloudflare](docs/deploy-cloudflare.md) · [GitHub Pages](docs/deploy-github-hf.md)
+[Results](docs/experiments.md) · [Training](docs/training-approach.md) · [Live audio](docs/live-mic.md) · [Cloudflare](docs/deploy-cloudflare.md) · [GitHub Pages](docs/deploy-github-hf.md)
 
 <details>
 <summary>Training run details</summary>

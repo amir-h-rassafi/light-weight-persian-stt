@@ -16,6 +16,18 @@ The server also looks for v2 in `amir_hybrid/best/`. Follow the [local setup](..
 
 ## Audio and speaker labels
 
+**Browser.** The worker runs Silero on filtered audio and keeps two packets (320 ms) to preserve speech onset. It sends partial and final captions to Studio under a single speaker label. [Browser worker](../src/persian_stt/static/browser_stt_worker.js)
+
+**Server.** Studio sends 16 kHz mono PCM16 packets to `/ws/live`. The server runs transcription and voice matching in parallel. Silero detects speech when installed. Otherwise, the server uses the audio level. [Server code](../src/persian_stt/web_app.py)
+
 The server filters audio to 85 Hz–6.4 kHz for recognition and voice matching. Silero gets additional noise reduction and gain control. On 50 noisy FLEURS clips, stronger filtering raised Rizeh’s word error rate from 11.29% to 12.00%. [Filter comparison](../experiments/frontend_ab.json)
 
 WeSpeaker tracks up to 20 speakers. Click a label to rename it. On the held-out test, it labeled **78.3% of turns** correctly and recognized **91.4% of returns**. Overlapping speech can still confuse the labels. [Speaker results](../experiments/speaker_eval.json)
+
+### How the server tracks turns
+
+1. At the fast preset, WeSpeaker starts after 960 ms of speech. Every 320 ms it compares up to 1.92 seconds of voiced audio with the session’s speaker profiles.
+2. A 480 ms pause clears the voice window. The profiles remain available for returning speakers.
+3. A confirmed switch finalizes the previous transcript and replays the boundary packet for the new speaker. A longer pause ends the turn according to the selected pace.
+
+[Speaker tracker](../src/persian_stt/speaker.py) · [Streaming state and pace settings](../src/persian_stt/models/ARCHITECTURE.md#streaming-state)
